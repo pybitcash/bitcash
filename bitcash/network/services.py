@@ -367,6 +367,7 @@ class NetworkAPI:
         :param has_token: If True, only return addresses holding fungible tokens of this category.
         :returns: A set of addresses holding the cashtoken.
         :raises ConnectionError: If all API services fail.
+
         .. note:: This call may take over a minute for tokens with thousands of holders,
             as results are fetched in pages.
         """
