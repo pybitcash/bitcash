@@ -6,7 +6,7 @@ import ssl
 import threading
 import typing
 from decimal import Decimal
-from typing import Any, Callable, Optional, Union
+from typing import Any, Callable, Literal, Optional, Union, overload
 
 from requests.exceptions import ConnectTimeout, ContentDecodingError
 
@@ -144,16 +144,76 @@ class FulcrumProtocolAPI(BaseAPI):
         self.sock: Union[None, socket.socket, ssl.SSLSocket] = None
         self._sock_lock = threading.Lock()
 
-    def _send_rpc(self, method: str, params: list[Any], *args, **kwargs) -> Any:
-        """Send JSON-RPC with lock - ensures send+receive is atomic."""
+    def _close_sock_locked(self) -> None:
+        # Caller must hold self._sock_lock
+        old_sock = self.sock
+        self.sock = None
+        if old_sock is not None:
+            try:
+                old_sock.close()
+            except OSError:
+                pass
+
+    def connect(self) -> None:
+        """Open a TLS connection and complete the Electrum handshake if not already connected."""
+        with self._sock_lock:
+            if self.sock is None:
+                self.sock = handshake(self.hostname, self.port, self.timeout)
+
+    def disconnect(self) -> None:
+        """Close the active socket connection if open."""
+        with self._sock_lock:
+            self._close_sock_locked()
+
+    def close(self) -> None:
+        """Alias for :meth:`disconnect`."""
+        self.disconnect()
+
+    def __enter__(self) -> FulcrumProtocolAPI:
+        self.connect()
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        self.disconnect()
+
+    def send_rpc(
+        self, method: str, params: Optional[list[Any]] = None, *args, **kwargs
+    ) -> Any:
+        """Send an Electrum JSON-RPC 2.0 request over the managed TLS socket.
+
+        Thread-safe: acquires the internal socket lock so send and receive are atomic.
+        Automatically connects on first use and reconnects once on EOF (``ConnectTimeout``).
+
+        :param method: Electrum JSON-RPC method name (e.g. ``"blockchain.headers.get_tip"``).
+        :param params: Optional positional RPC parameter list.
+        :returns: The parsed JSON-RPC ``result`` value.
+        """
+        if not isinstance(method, str):
+            raise TypeError(f"method must be a str, got {type(method).__name__}")
+        if not method:
+            raise ValueError("method cannot be empty")
+        if params is not None and not isinstance(params, list):
+            raise TypeError(
+                f"params must be a list or None, got {type(params).__name__}"
+            )
+        rpc_params = [] if params is None else params
         with self._sock_lock:
             if self.sock is None:
                 self.sock = handshake(self.hostname, self.port, self.timeout)
             try:
-                return send_json_rpc_payload(self.sock, method, params, *args, **kwargs)
+                return send_json_rpc_payload(
+                    self.sock, method, rpc_params, *args, **kwargs
+                )
             except ConnectTimeout:
+                self._close_sock_locked()
                 self.sock = handshake(self.hostname, self.port, self.timeout)
-                return send_json_rpc_payload(self.sock, method, params, *args, **kwargs)
+                return send_json_rpc_payload(
+                    self.sock, method, rpc_params, *args, **kwargs
+                )
+
+    def _send_rpc(self, method: str, params: list[Any], *args, **kwargs) -> Any:
+        """Send JSON-RPC with lock - ensures send+receive is atomic."""
+        return self.send_rpc(method, params, *args, **kwargs)
 
     @classmethod
     def get_default_endpoints(cls, network: NetworkStr) -> list[str]:
@@ -308,11 +368,38 @@ class FulcrumProtocolAPI(BaseAPI):
             )
         return unspents
 
-    def get_raw_transaction(self, txid: str, *args, **kwargs) -> dict[str, Any]:
+    @overload
+    def get_raw_transaction(
+        self, txid: str, *args, verbose: Literal[True] = True, **kwargs
+    ) -> dict[str, Any]: ...
+
+    @overload
+    def get_raw_transaction(
+        self, txid: str, *args, verbose: Literal[False], **kwargs
+    ) -> str: ...
+
+    @overload
+    def get_raw_transaction(
+        self, txid: str, *args, verbose: bool = True, **kwargs
+    ) -> Union[dict[str, Any], str]: ...
+
+    def get_raw_transaction(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, txid: str, *args, verbose: bool = True, **kwargs
+    ) -> Union[dict[str, Any], str]:
+        """Return transaction details (``verbose=True``) or raw transaction hex (``verbose=False``).
+
+        :param txid: Transaction ID hex string.
+        :param verbose: If ``True`` (default), return decoded transaction dict; if ``False``,
+            return raw transaction hex string.
+        """
+        if not isinstance(verbose, bool):
+            raise TypeError(f"verbose must be a bool, got {type(verbose).__name__}")
         result = self._send_rpc(
-            "blockchain.transaction.get", [txid, True], *args, **kwargs
+            "blockchain.transaction.get", [txid, verbose], *args, **kwargs
         )
-        return typing.cast(dict[str, Any], result)
+        if verbose:
+            return typing.cast(dict[str, Any], result)
+        return typing.cast(str, result)
 
     def get_cashtoken_addresses(
         self,
