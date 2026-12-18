@@ -144,7 +144,9 @@ class FulcrumProtocolAPI(BaseAPI):
         self.sock: Union[None, socket.socket, ssl.SSLSocket] = None
         self._sock_lock = threading.Lock()
 
-    def _send_rpc(self, method: str, params: list[Any], *args, **kwargs) -> Any:
+    def _send_rpc(
+        self, method: str, params: list[Any], *args, retry: bool = True, **kwargs
+    ) -> Any:
         """Send JSON-RPC with lock - ensures send+receive is atomic."""
         with self._sock_lock:
             if self.sock is None:
@@ -152,8 +154,29 @@ class FulcrumProtocolAPI(BaseAPI):
             try:
                 return send_json_rpc_payload(self.sock, method, params, *args, **kwargs)
             except ConnectTimeout:
+                old_sock = self.sock
+                self.sock = None
+                if old_sock is not None:
+                    try:
+                        old_sock.close()
+                    except OSError:
+                        pass
+                if not retry:
+                    raise
                 self.sock = handshake(self.hostname, self.port, self.timeout)
-                return send_json_rpc_payload(self.sock, method, params, *args, **kwargs)
+                try:
+                    return send_json_rpc_payload(
+                        self.sock, method, params, *args, **kwargs
+                    )
+                except ConnectTimeout:
+                    retry_sock = self.sock
+                    self.sock = None
+                    if retry_sock is not None:
+                        try:
+                            retry_sock.close()
+                        except OSError:
+                            pass
+                    raise
 
     @classmethod
     def get_default_endpoints(cls, network: NetworkStr) -> list[str]:
@@ -327,8 +350,14 @@ class FulcrumProtocolAPI(BaseAPI):
             "FulcrumProtocolAPI does not support querying addresses by token category"
         )
 
-    def broadcast_tx(self, tx_hex: str, *args, **kwargs) -> bool:  # pragma: no cover
-        self._send_rpc("blockchain.transaction.broadcast", [tx_hex], *args, **kwargs)
+    def broadcast_tx(self, tx_hex: str, *args, **kwargs) -> bool:
+        self._send_rpc(
+            "blockchain.transaction.broadcast",
+            [tx_hex],
+            *args,
+            retry=False,
+            **kwargs,
+        )
         return True
 
     def subscribe_address(
