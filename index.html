@@ -213,23 +213,23 @@
 </p>
 <p>Forked from <a class="reference external" href="https://github.com/ofek/bit">Ofek’s awesome Bit library</a>.</p>
 <p><strong>BitCash is so easy to use, in fact, you can do this:</strong></p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span> <span class="nn">bitcash</span> <span class="kn">import</span> <span class="n">Key</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bitcash</span><span class="w"> </span><span class="kn">import</span> <span class="n">Key</span>
 </span><span data-line="2"><span class="gp">&gt;&gt;&gt;</span>
 </span><span data-line="3"><span class="gp">&gt;&gt;&gt; </span><span class="n">k</span> <span class="o">=</span> <span class="n">Key</span><span class="p">()</span>
 </span><span data-line="4"><span class="gp">&gt;&gt;&gt; </span><span class="n">k</span><span class="o">.</span><span class="n">address</span>
-</span><span data-line="5"><span class="go">&#39;bitcoincash:qp0hamw9rpyllkmvd8047w9em3yt9fytsunyhutucx&#39;</span>
+</span><span data-line="5"><span class="go">'bitcoincash:qp0hamw9rpyllkmvd8047w9em3yt9fytsunyhutucx'</span>
 </span><span data-line="6"><span class="gp">&gt;&gt;&gt;</span>
-</span><span data-line="7"><span class="gp">&gt;&gt;&gt; </span><span class="n">k</span><span class="o">.</span><span class="n">get_balance</span><span class="p">(</span><span class="s1">&#39;usd&#39;</span><span class="p">)</span>
-</span><span data-line="8"><span class="go">&#39;2&#39;</span>
+</span><span data-line="7"><span class="gp">&gt;&gt;&gt; </span><span class="n">k</span><span class="o">.</span><span class="n">get_balance</span><span class="p">(</span><span class="s1">'usd'</span><span class="p">)</span>
+</span><span data-line="8"><span class="go">'2'</span>
 </span><span data-line="9"><span class="gp">&gt;&gt;&gt;</span>
-</span><span data-line="10"><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Let&#39;s donate a dollar to CoinSpice.io</span>
+</span><span data-line="10"><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Let's donate a dollar to CoinSpice.io</span>
 </span><span data-line="11"><span class="gp">&gt;&gt;&gt; </span><span class="n">outputs</span> <span class="o">=</span> <span class="p">[</span>
-</span><span data-line="12"><span class="gp">&gt;&gt;&gt; </span>    <span class="p">(</span><span class="s1">&#39;bitcoincash:qz69e5y8yrtujhsyht7q9xq5zhu4mrklmv0ap7tq5f&#39;</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">&#39;usd&#39;</span><span class="p">),</span>
+</span><span data-line="12"><span class="gp">&gt;&gt;&gt; </span>    <span class="p">(</span><span class="s1">'bitcoincash:qz69e5y8yrtujhsyht7q9xq5zhu4mrklmv0ap7tq5f'</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'usd'</span><span class="p">),</span>
 </span><span data-line="13"><span class="gp">&gt;&gt;&gt; </span>    <span class="c1"># you can add more recipients here</span>
 </span><span data-line="14"><span class="gp">&gt;&gt;&gt; </span><span class="p">]</span>
 </span><span data-line="15"><span class="gp">&gt;&gt;&gt;</span>
 </span><span data-line="16"><span class="gp">&gt;&gt;&gt; </span><span class="n">k</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="n">outputs</span><span class="p">)</span>
-</span><span data-line="17"><span class="go">&#39;6aea7b1c687d976644a430a87e34c93a8a7fd52d77c30e9cc247fc8228b749ff&#39;</span>
+</span><span data-line="17"><span class="go">'6aea7b1c687d976644a430a87e34c93a8a7fd52d77c30e9cc247fc8228b749ff'</span>
 </span></pre></div>
 </div>
 <p>Done. Here is the transaction:

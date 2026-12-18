@@ -1607,17 +1607,17 @@ the public key.</p>
 </dd>
 </dl>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">generate_cashaddress</span><span class="p">(</span>
-</span><span data-line="2"><span class="go">        &quot;bitcoincash:qzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmqk5hhyaa6&quot;,</span>
+</span><span data-line="2"><span class="go">        "bitcoincash:qzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmqk5hhyaa6",</span>
 </span><span data-line="3"><span class="go">        {</span>
-</span><span data-line="4"><span class="go">            &quot;amount&quot;: 0.1,</span>
+</span><span data-line="4"><span class="go">            "amount": 0.1,</span>
 </span><span data-line="5"><span class="go">        }</span>
 </span><span data-line="6"><span class="go">)</span>
-</span><span data-line="7"><span class="go">&quot;bitcoincash:qzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmqk5hhyaa6?amount=0.1&quot;</span>
+</span><span data-line="7"><span class="go">"bitcoincash:qzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmqk5hhyaa6?amount=0.1"</span>
 </span><span data-line="8"><span class="gp">&gt;&gt;&gt; </span><span class="n">generate_cashaddress</span><span class="p">(</span>
-</span><span data-line="9"><span class="go">        &quot;bitcoincash:&quot;,</span>
-</span><span data-line="10"><span class="go">        {&quot;message&quot;: &quot;Satoshi Nakamoto&quot;}</span>
+</span><span data-line="9"><span class="go">        "bitcoincash:",</span>
+</span><span data-line="10"><span class="go">        {"message": "Satoshi Nakamoto"}</span>
 </span><span data-line="11"><span class="go">)</span>
-</span><span data-line="12"><span class="go">&quot;bitcoincash:?message=Satoshi%20Nakamoto&quot;</span>
+</span><span data-line="12"><span class="go">"bitcoincash:?message=Satoshi%20Nakamoto"</span>
 </span></pre></div>
 </div>
 </dd></dl>
@@ -1635,21 +1635,21 @@ the public key.</p>
 </dd>
 </dl>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">parse_cashaddress</span><span class="p">(</span>
-</span><span data-line="2"><span class="go">        &#39;bchtest:qzvsaasdvw6mt9j2rs3gyps673gj86flev3z0s40ln?&#39;</span>
-</span><span data-line="3"><span class="go">        &#39;amount=0.1337&amp;label=Satoshi-Nakamoto&amp;message=Donation%20xyz&#39;</span>
+</span><span data-line="2"><span class="go">        'bchtest:qzvsaasdvw6mt9j2rs3gyps673gj86flev3z0s40ln?'</span>
+</span><span data-line="3"><span class="go">        'amount=0.1337&amp;label=Satoshi-Nakamoto&amp;message=Donation%20xyz'</span>
 </span><span data-line="4"><span class="go">    )</span>
 </span><span data-line="5"><span class="go">(&lt;bitcash.cashaddress.Address&gt;,</span>
-</span><span data-line="6"><span class="go"> {&#39;amount&#39;: &#39;0.1337&#39;,</span>
-</span><span data-line="7"><span class="go">  &#39;label&#39;: &#39;Satoshi-Nakamoto&#39;,</span>
-</span><span data-line="8"><span class="go">  &#39;message&#39;: &#39;Donation xyz&#39;</span>
+</span><span data-line="6"><span class="go"> {'amount': '0.1337',</span>
+</span><span data-line="7"><span class="go">  'label': 'Satoshi-Nakamoto',</span>
+</span><span data-line="8"><span class="go">  'message': 'Donation xyz'</span>
 </span><span data-line="9"><span class="go"> }</span>
 </span><span data-line="10"><span class="go">)</span>
 </span><span data-line="11"><span class="gp">&gt;&gt;&gt; </span><span class="n">parse_cashaddress</span><span class="p">(</span>
-</span><span data-line="12"><span class="go">        &#39;bchtest:?label=Satoshi-Nakamoto&amp;message=Donation%20xyz&#39;</span>
+</span><span data-line="12"><span class="go">        'bchtest:?label=Satoshi-Nakamoto&amp;message=Donation%20xyz'</span>
 </span><span data-line="13"><span class="go">    )</span>
 </span><span data-line="14"><span class="go">(None,</span>
-</span><span data-line="15"><span class="go"> {&#39;label&#39;: &#39;Satoshi-Nakamoto&#39;,</span>
-</span><span data-line="16"><span class="go">  &#39;message&#39;: &#39;Donation xyz&#39;</span>
+</span><span data-line="15"><span class="go"> {'label': 'Satoshi-Nakamoto',</span>
+</span><span data-line="16"><span class="go">  'message': 'Donation xyz'</span>
 </span><span data-line="17"><span class="go"> }</span>
 </span><span data-line="18"><span class="go">)</span>
 </span></pre></div>

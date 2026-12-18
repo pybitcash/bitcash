@@ -221,7 +221,7 @@ amount in each output to spendable satoshi.</p>
 <p>To illustrate, here is how your outputs in <cite>(destination, amount, currency)</cite>
 format are converted to <cite>(destination, satoshi)</cite> format for spending during
 transactions:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span> <span class="nn">bitcash.network</span> <span class="kn">import</span> <span class="n">currency_to_satoshi_cached</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bitcash.network</span><span class="w"> </span><span class="kn">import</span> <span class="n">currency_to_satoshi_cached</span>
 </span><span data-line="2"><span class="gp">&gt;&gt;&gt;</span>
 </span><span data-line="3"><span class="gp">&gt;&gt;&gt; </span><span class="o">...</span>
 </span><span data-line="4"><span class="gp">&gt;&gt;&gt; </span><span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">output</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">outputs</span><span class="p">):</span>
@@ -235,12 +235,12 @@ transactions:</p>
 <p>Converting satoshi to another currency as a formatted string can be done using
 <a class="reference internal" href="../dev/api.html#bitcash.network.satoshi_to_currency" title="bitcash.network.satoshi_to_currency"><code class="xref py py-func docutils literal notranslate"><span class="pre">satoshi_to_currency()</span></code></a> or <a class="reference internal" href="../dev/api.html#bitcash.network.satoshi_to_currency_cached" title="bitcash.network.satoshi_to_currency_cached"><code class="xref py py-func docutils literal notranslate"><span class="pre">satoshi_to_currency_cached()</span></code></a>.
 The result will be rounded down to the proper number of decimal places for each currency.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span> <span class="nn">bitcash.network</span> <span class="kn">import</span> <span class="n">satoshi_to_currency_cached</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bitcash.network</span><span class="w"> </span><span class="kn">import</span> <span class="n">satoshi_to_currency_cached</span>
 </span><span data-line="2"><span class="gp">&gt;&gt;&gt;</span>
-</span><span data-line="3"><span class="gp">&gt;&gt;&gt; </span><span class="n">satoshi_to_currency_cached</span><span class="p">(</span><span class="mi">56789</span><span class="p">,</span> <span class="s1">&#39;usd&#39;</span><span class="p">)</span>
-</span><span data-line="4"><span class="go">&#39;0.59&#39;</span>
-</span><span data-line="5"><span class="gp">&gt;&gt;&gt; </span><span class="n">satoshi_to_currency_cached</span><span class="p">(</span><span class="s1">&#39;56789&#39;</span><span class="p">,</span> <span class="s1">&#39;jpy&#39;</span><span class="p">)</span>
-</span><span data-line="6"><span class="go">&#39;82&#39;</span>
+</span><span data-line="3"><span class="gp">&gt;&gt;&gt; </span><span class="n">satoshi_to_currency_cached</span><span class="p">(</span><span class="mi">56789</span><span class="p">,</span> <span class="s1">'usd'</span><span class="p">)</span>
+</span><span data-line="4"><span class="go">'0.59'</span>
+</span><span data-line="5"><span class="gp">&gt;&gt;&gt; </span><span class="n">satoshi_to_currency_cached</span><span class="p">(</span><span class="s1">'56789'</span><span class="p">,</span> <span class="s1">'jpy'</span><span class="p">)</span>
+</span><span data-line="6"><span class="go">'82'</span>
 </span></pre></div>
 </div>
 </section>
@@ -249,7 +249,7 @@ The result will be rounded down to the proper number of decimal places for each 
 <p>These are all the currencies currently supported by bitcash. Note that converting
 satoshi to itself, ubch, mbch, or bch never requires exchange rate data and
 therefore no network calls are needed.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span> <span class="nn">bitcash</span> <span class="kn">import</span> <span class="n">SUPPORTED_CURRENCIES</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bitcash</span><span class="w"> </span><span class="kn">import</span> <span class="n">SUPPORTED_CURRENCIES</span>
 </span><span data-line="2"><span class="gp">&gt;&gt;&gt; </span><span class="nb">print</span><span class="p">(</span><span class="n">SUPPORTED_CURRENCIES</span><span class="p">)</span>
 </span></pre></div>
 </div>

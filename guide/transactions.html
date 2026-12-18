@@ -210,7 +210,7 @@ for future lookup. Both methods take the exact same arguments.</p>
 <section id="outputs">
 <span id="outputsparam"></span><h2>Outputs<a class="headerlink" href="#outputs" title="Link to this heading">¶</a></h2>
 <p>The only required argument is a list of outputs.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">create_transaction</span><span class="p">([(</span><span class="s1">&#39;bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5&#39;</span><span class="p">,</span> <span class="mi">190</span><span class="p">,</span> <span class="s1">&#39;jpy&#39;</span><span class="p">)])</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">create_transaction</span><span class="p">([(</span><span class="s1">'bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5'</span><span class="p">,</span> <span class="mi">190</span><span class="p">,</span> <span class="s1">'jpy'</span><span class="p">)])</span>
 </span></pre></div>
 </div>
 </section>
@@ -233,7 +233,7 @@ satoshi in the transaction. How this works is whatever is left over you send
 back to yourself as change.</p>
 <p>By default bitcash will send any change to the same address you sent from. You
 can specify where leftover funds go like this:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">create_transaction</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">leftover</span><span class="o">=</span><span class="s1">&#39;some_address&#39;</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">create_transaction</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">leftover</span><span class="o">=</span><span class="s1">'some_address'</span><span class="p">)</span>
 </span></pre></div>
 </div>
 <p>Whatever funds remain at this point (<cite>remaining = unspent - (sending + leftover)</cite>)
@@ -283,7 +283,7 @@ you combine all funds, you’d be left with:</p>
 <h2>Transfer Funds<a class="headerlink" href="#transfer-funds" title="Link to this heading">¶</a></h2>
 <p>If you want to send all available funds to another address or wish to simply
 move your coins, you can specify a leftover address and zero outputs like so:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">create_transaction</span><span class="p">([],</span> <span class="n">leftover</span><span class="o">=</span><span class="s1">&#39;some_address&#39;</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">create_transaction</span><span class="p">([],</span> <span class="n">leftover</span><span class="o">=</span><span class="s1">'some_address'</span><span class="p">)</span>
 </span></pre></div>
 </div>
 </section>

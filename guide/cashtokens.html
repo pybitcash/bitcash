@@ -261,7 +261,7 @@ required. This cashtoken then gets the transaction id of the genesis output as i
 belonging to your address:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span> <span class="o">=</span> <span class="n">Key</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
 </span><span data-line="2"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">get_unspents</span><span class="p">()</span>
-</span><span data-line="3"><span class="go">[Unspent(amount=900000, confirmations=1, script=&#39;76a91492461bde6283b461ece7ddf4dbf1e0a48bd113d888ac&#39;, txid=&#39;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&#39;, txindex=0)]</span>
+</span><span data-line="3"><span class="go">[Unspent(amount=900000, confirmations=1, script='76a91492461bde6283b461ece7ddf4dbf1e0a48bd113d888ac', txid='afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802', txindex=0)]</span>
 </span></pre></div>
 </div>
 <p>In the above example, the unspent output has an output index 0, which implies it can be
@@ -272,20 +272,20 @@ which is a tuple of size 7 in the form <cite>(destination, amount, currency, cat
 nft_capability, nft_commitment, token_amount)</cite>. This can be sent as:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">send</span><span class="p">([</span>
 </span><span data-line="2"><span class="gp">... </span>    <span class="p">(</span>
-</span><span data-line="3"><span class="gp">... </span>        <span class="s2">&quot;bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf&quot;</span><span class="p">,</span>  <span class="c1"># destination</span>
+</span><span data-line="3"><span class="gp">... </span>        <span class="s2">"bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf"</span><span class="p">,</span>  <span class="c1"># destination</span>
 </span><span data-line="4"><span class="gp">... </span>        <span class="mi">1000</span><span class="p">,</span>  <span class="c1"># amount</span>
-</span><span data-line="5"><span class="gp">... </span>        <span class="s2">&quot;satoshi&quot;</span><span class="p">,</span>  <span class="c1"># currency</span>
-</span><span data-line="6"><span class="gp">... </span>        <span class="s2">&quot;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&quot;</span><span class="p">,</span>  <span class="c1"># category</span>
-</span><span data-line="7"><span class="gp">... </span>        <span class="s2">&quot;minting&quot;</span><span class="p">,</span>  <span class="c1"># NFT capability</span>
+</span><span data-line="5"><span class="gp">... </span>        <span class="s2">"satoshi"</span><span class="p">,</span>  <span class="c1"># currency</span>
+</span><span data-line="6"><span class="gp">... </span>        <span class="s2">"afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802"</span><span class="p">,</span>  <span class="c1"># category</span>
+</span><span data-line="7"><span class="gp">... </span>        <span class="s2">"minting"</span><span class="p">,</span>  <span class="c1"># NFT capability</span>
 </span><span data-line="8"><span class="gp">... </span>        <span class="kc">None</span><span class="p">,</span>  <span class="c1"># NFT commitment, None</span>
 </span><span data-line="9"><span class="gp">... </span>        <span class="mi">10000</span>  <span class="c1"># fungible token amount</span>
 </span><span data-line="10"><span class="gp">... </span>    <span class="p">)</span>
 </span><span data-line="11"><span class="gp">... </span><span class="p">])</span>
-</span><span data-line="12"><span class="go">&#39;311e30abebb9d6b35d3d02308bec3985988aa0ef997bffa7bca821fe6094f17f&#39;</span>
+</span><span data-line="12"><span class="go">'311e30abebb9d6b35d3d02308bec3985988aa0ef997bffa7bca821fe6094f17f'</span>
 </span><span data-line="13"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">get_balance</span><span class="p">()</span>  <span class="c1"># to fetch present balance from the network</span>
-</span><span data-line="14"><span class="go">&#39;899737&#39;</span>
+</span><span data-line="14"><span class="go">'899737'</span>
 </span><span data-line="15"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">cashtoken_balance</span>
-</span><span data-line="16"><span class="go">{&#39;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&#39;: {&#39;token_amount&#39;: 10000, &#39;nft&#39;: [{&#39;capability&#39;: &#39;minting&#39;}]}}</span>
+</span><span data-line="16"><span class="go">{'afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802': {'token_amount': 10000, 'nft': [{'capability': 'minting'}]}}</span>
 </span></pre></div>
 </div>
 </section>
@@ -295,16 +295,16 @@ nft_capability, nft_commitment, token_amount)</cite>. This can be sent as:</p>
 send 6000 fungible tokens of <code class="docutils literal notranslate"><span class="pre">category</span></code> <code class="docutils literal notranslate"><span class="pre">afe979...</span></code> you can use:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">send</span><span class="p">([</span>
 </span><span data-line="2"><span class="gp">... </span>    <span class="p">(</span>
-</span><span data-line="3"><span class="gp">... </span>        <span class="s2">&quot;bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf&quot;</span><span class="p">,</span>
+</span><span data-line="3"><span class="gp">... </span>        <span class="s2">"bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf"</span><span class="p">,</span>
 </span><span data-line="4"><span class="gp">... </span>        <span class="mi">1000</span><span class="p">,</span>
-</span><span data-line="5"><span class="gp">... </span>        <span class="s2">&quot;satoshi&quot;</span><span class="p">,</span>
-</span><span data-line="6"><span class="gp">... </span>        <span class="s2">&quot;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&quot;</span><span class="p">,</span>
+</span><span data-line="5"><span class="gp">... </span>        <span class="s2">"satoshi"</span><span class="p">,</span>
+</span><span data-line="6"><span class="gp">... </span>        <span class="s2">"afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802"</span><span class="p">,</span>
 </span><span data-line="7"><span class="gp">... </span>        <span class="kc">None</span><span class="p">,</span>
 </span><span data-line="8"><span class="gp">... </span>        <span class="kc">None</span><span class="p">,</span>
 </span><span data-line="9"><span class="gp">... </span>        <span class="mi">6000</span>
 </span><span data-line="10"><span class="gp">... </span>    <span class="p">)</span>
 </span><span data-line="11"><span class="gp">... </span><span class="p">])</span>
-</span><span data-line="12"><span class="go">&#39;fec7bff45086ac961e8f2289a9f280f7710144979a61b0a11121f674fed85b15&#39;</span>
+</span><span data-line="12"><span class="go">'fec7bff45086ac961e8f2289a9f280f7710144979a61b0a11121f674fed85b15'</span>
 </span></pre></div>
 </div>
 <p>BitCash automatically handles unspents to form the desired transaction outputs with
@@ -314,20 +314,20 @@ the leftover BCH and cashtokens management.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">send</span><span class="p">(</span>
 </span><span data-line="2"><span class="gp">... </span>    <span class="p">[</span>
 </span><span data-line="3"><span class="gp">... </span>    <span class="p">(</span>
-</span><span data-line="4"><span class="gp">... </span>        <span class="s2">&quot;bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf&quot;</span><span class="p">,</span>
+</span><span data-line="4"><span class="gp">... </span>        <span class="s2">"bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf"</span><span class="p">,</span>
 </span><span data-line="5"><span class="gp">... </span>        <span class="mi">1000</span><span class="p">,</span>
-</span><span data-line="6"><span class="gp">... </span>        <span class="s2">&quot;satoshi&quot;</span><span class="p">,</span>
-</span><span data-line="7"><span class="gp">... </span>        <span class="s2">&quot;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&quot;</span><span class="p">,</span>
-</span><span data-line="8"><span class="gp">... </span>        <span class="s2">&quot;mutable&quot;</span><span class="p">,</span>
-</span><span data-line="9"><span class="gp">... </span>        <span class="sa">b</span><span class="s2">&quot;bitcash&quot;</span><span class="p">,</span>
+</span><span data-line="6"><span class="gp">... </span>        <span class="s2">"satoshi"</span><span class="p">,</span>
+</span><span data-line="7"><span class="gp">... </span>        <span class="s2">"afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802"</span><span class="p">,</span>
+</span><span data-line="8"><span class="gp">... </span>        <span class="s2">"mutable"</span><span class="p">,</span>
+</span><span data-line="9"><span class="gp">... </span>        <span class="sa">b</span><span class="s2">"bitcash"</span><span class="p">,</span>
 </span><span data-line="10"><span class="gp">... </span>        <span class="kc">None</span>
 </span><span data-line="11"><span class="gp">... </span>    <span class="p">)</span>
 </span><span data-line="12"><span class="gp">... </span><span class="p">])</span>
-</span><span data-line="13"><span class="go">&#39;58292afb507d881e6564f4210e24d2008c7b7d9028e365811cdf7304080ecb08&#39;</span>
+</span><span data-line="13"><span class="go">'58292afb507d881e6564f4210e24d2008c7b7d9028e365811cdf7304080ecb08'</span>
 </span><span data-line="14"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">get_balance</span><span class="p">()</span>
-</span><span data-line="15"><span class="go">&#39;898388&#39;</span>
+</span><span data-line="15"><span class="go">'898388'</span>
 </span><span data-line="16"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">cashtoken_balance</span>
-</span><span data-line="17"><span class="go">{&#39;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&#39;: {&#39;nft&#39;: [{&#39;capability&#39;: &#39;mutable&#39;, &#39;commitment&#39;: b&#39;bitcash&#39;}, {&#39;capability&#39;: &#39;minting&#39;}], &#39;token_amount&#39;: 10000}}</span>
+</span><span data-line="17"><span class="go">{'afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802': {'nft': [{'capability': 'mutable', 'commitment': b'bitcash'}, {'capability': 'minting'}], 'token_amount': 10000}}</span>
 </span></pre></div>
 </div>
 <section id="cashtoken-spending-order">
@@ -383,12 +383,12 @@ which only includes cashtokens which need to be used.</p>
 <h2>CashToken holders<a class="headerlink" href="#cashtoken-holders" title="Link to this heading">¶</a></h2>
 <p>To find all addresses currently holding unspent outputs of a given cashtoken
 <code class="docutils literal notranslate"><span class="pre">category</span></code>, use <a class="reference internal" href="../dev/api.html#bitcash.network.NetworkAPI.get_cashtoken_addresses" title="bitcash.network.NetworkAPI.get_cashtoken_addresses"><code class="xref py py-func docutils literal notranslate"><span class="pre">get_cashtoken_addresses()</span></code></a>:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span> <span class="nn">bitcash.network</span> <span class="kn">import</span> <span class="n">NetworkAPI</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bitcash.network</span><span class="w"> </span><span class="kn">import</span> <span class="n">NetworkAPI</span>
 </span><span data-line="2"><span class="gp">&gt;&gt;&gt; </span><span class="n">NetworkAPI</span><span class="o">.</span><span class="n">get_cashtoken_addresses</span><span class="p">(</span>
-</span><span data-line="3"><span class="gp">... </span>    <span class="s2">&quot;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&quot;</span>
+</span><span data-line="3"><span class="gp">... </span>    <span class="s2">"afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802"</span>
 </span><span data-line="4"><span class="gp">... </span><span class="p">)</span>
-</span><span data-line="5"><span class="go">{&#39;bitcoincash:qzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmqk5hhyaa6&#39;,</span>
-</span><span data-line="6"><span class="go"> &#39;bitcoincash:qzvsaasdvw6mt9j2rs3gyps673gj86flev4sthhcc0&#39;}</span>
+</span><span data-line="5"><span class="go">{'bitcoincash:qzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmqk5hhyaa6',</span>
+</span><span data-line="6"><span class="go"> 'bitcoincash:qzvsaasdvw6mt9j2rs3gyps673gj86flev4sthhcc0'}</span>
 </span></pre></div>
 </div>
 <p>The result is a <code class="docutils literal notranslate"><span class="pre">set</span></code> of addresses — one entry per unique address, regardless
@@ -398,9 +398,9 @@ scripts cannot be decoded (e.g. <code class="docutils literal notranslate"><span
 <ul>
 <li><p><code class="docutils literal notranslate"><span class="pre">nft_capability=NFTCapability.&lt;value&gt;</span></code> — only addresses holding an NFT with a specific
 capability (<code class="docutils literal notranslate"><span class="pre">NFTCapability.none</span></code>, <code class="docutils literal notranslate"><span class="pre">NFTCapability.mutable</span></code>, or <code class="docutils literal notranslate"><span class="pre">NFTCapability.minting</span></code>):</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span> <span class="nn">bitcash.types</span> <span class="kn">import</span> <span class="n">NFTCapability</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bitcash.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">NFTCapability</span>
 </span><span data-line="2"><span class="gp">&gt;&gt;&gt; </span><span class="n">NetworkAPI</span><span class="o">.</span><span class="n">get_cashtoken_addresses</span><span class="p">(</span>
-</span><span data-line="3"><span class="gp">... </span>    <span class="s2">&quot;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&quot;</span><span class="p">,</span>
+</span><span data-line="3"><span class="gp">... </span>    <span class="s2">"afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802"</span><span class="p">,</span>
 </span><span data-line="4"><span class="gp">... </span>    <span class="n">nft_capability</span><span class="o">=</span><span class="n">NFTCapability</span><span class="o">.</span><span class="n">minting</span><span class="p">,</span>
 </span><span data-line="5"><span class="gp">... </span><span class="p">)</span>
 </span></pre></div>
@@ -408,15 +408,15 @@ capability (<code class="docutils literal notranslate"><span class="pre">NFTCapa
 </li>
 <li><p><code class="docutils literal notranslate"><span class="pre">nft_commitment=&lt;bytes&gt;</span></code> — only addresses holding an NFT with a specific commitment:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">NetworkAPI</span><span class="o">.</span><span class="n">get_cashtoken_addresses</span><span class="p">(</span>
-</span><span data-line="2"><span class="gp">... </span>    <span class="s2">&quot;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&quot;</span><span class="p">,</span>
-</span><span data-line="3"><span class="gp">... </span>    <span class="n">nft_commitment</span><span class="o">=</span><span class="sa">b</span><span class="s2">&quot;bitcash&quot;</span><span class="p">,</span>
+</span><span data-line="2"><span class="gp">... </span>    <span class="s2">"afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802"</span><span class="p">,</span>
+</span><span data-line="3"><span class="gp">... </span>    <span class="n">nft_commitment</span><span class="o">=</span><span class="sa">b</span><span class="s2">"bitcash"</span><span class="p">,</span>
 </span><span data-line="4"><span class="gp">... </span><span class="p">)</span>
 </span></pre></div>
 </div>
 </li>
 <li><p><code class="docutils literal notranslate"><span class="pre">has_token=True</span></code> — only addresses holding fungible tokens of this category:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">NetworkAPI</span><span class="o">.</span><span class="n">get_cashtoken_addresses</span><span class="p">(</span>
-</span><span data-line="2"><span class="gp">... </span>    <span class="s2">&quot;afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802&quot;</span><span class="p">,</span>
+</span><span data-line="2"><span class="gp">... </span>    <span class="s2">"afe979e6b52e37d29f6c4d7edd922bddb91b5e4d55ebfa8cd59a0f90bc03b802"</span><span class="p">,</span>
 </span><span data-line="3"><span class="gp">... </span>    <span class="n">has_token</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
 </span><span data-line="4"><span class="gp">... </span><span class="p">)</span>
 </span></pre></div>
@@ -437,7 +437,7 @@ wallet can signal cashtoken support by sharing cashtoken address using
 <a class="reference internal" href="../dev/api.html#bitcash.PrivateKey.cashtoken_address" title="bitcash.PrivateKey.cashtoken_address"><code class="xref py py-func docutils literal notranslate"><span class="pre">cashtoken_address()</span></code></a>, and BitCash does not allow spending cashtokens to
 non-cashtoken-signalling addresses:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="n">key</span><span class="o">.</span><span class="n">cashtoken_address</span>
-</span><span data-line="2"><span class="go">&#39;bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf&#39;</span>
+</span><span data-line="2"><span class="go">'bitcoincash:zzfyvx77v2pmgc0vulwlfkl3uzjgh5gnmq37yf2mzf'</span>
 </span></pre></div>
 </div>
 </section>

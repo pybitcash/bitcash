@@ -201,16 +201,16 @@ directly in links or QR codes.</p>
 <p>BitCash uses CashAddr encoded addresses throughout the library for sending,
 receiving <a class="reference internal" href="transactions.html#outputsparam"><span class="std std-ref">transactions</span></a>. A CashAddr is handled through
 <a class="reference internal" href="../dev/api.html#bitcash.cashaddress.Address" title="bitcash.cashaddress.Address"><code class="xref py py-class docutils literal notranslate"><span class="pre">Address</span></code></a>:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span> <span class="nn">bitcash.cashaddress</span> <span class="kn">import</span> <span class="n">Address</span>
-</span><span data-line="2"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr</span> <span class="o">=</span> <span class="n">Address</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="s2">&quot;bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5&quot;</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">bitcash.cashaddress</span><span class="w"> </span><span class="kn">import</span> <span class="n">Address</span>
+</span><span data-line="2"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr</span> <span class="o">=</span> <span class="n">Address</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="s2">"bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5"</span><span class="p">)</span>
 </span><span data-line="3"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr</span>
-</span><span data-line="4"><span class="go">Address(&#39;bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5&#39;)</span>
-</span><span data-line="5"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr_test</span> <span class="o">=</span> <span class="n">Address</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="s2">&quot;bchtest:qqrxvhnn88gmpczyxry254vcsnl6canmkqvepqak5g&quot;</span><span class="p">)</span>
+</span><span data-line="4"><span class="go">Address('bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5')</span>
+</span><span data-line="5"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr_test</span> <span class="o">=</span> <span class="n">Address</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="s2">"bchtest:qqrxvhnn88gmpczyxry254vcsnl6canmkqvepqak5g"</span><span class="p">)</span>
 </span><span data-line="6"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr_test</span>
-</span><span data-line="7"><span class="go">Address(&#39;bchtest:qqrxvhnn88gmpczyxry254vcsnl6canmkqvepqak5g&#39;)</span>
+</span><span data-line="7"><span class="go">Address('bchtest:qqrxvhnn88gmpczyxry254vcsnl6canmkqvepqak5g')</span>
 </span><span data-line="8"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr</span><span class="o">.</span><span class="n">payload</span> <span class="o">==</span> <span class="n">cashaddr_test</span><span class="o">.</span><span class="n">payload</span>
 </span><span data-line="9"><span class="go">True</span>
-</span><span data-line="10"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr</span> <span class="o">=</span> <span class="n">Address</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="s2">&quot;bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn6&quot;</span><span class="p">)</span>
+</span><span data-line="10"><span class="gp">&gt;&gt;&gt; </span><span class="n">cashaddr</span> <span class="o">=</span> <span class="n">Address</span><span class="o">.</span><span class="n">from_string</span><span class="p">(</span><span class="s2">"bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn6"</span><span class="p">)</span>
 </span><span data-line="11"><span class="go">InvalidAddress: Bad cash address checksum for address bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn6</span>
 </span></pre></div>
 </div>
@@ -226,16 +226,16 @@ message, etc:</p>
 </div>
 <p>The parsing and generating of CashAddr URI is handled by <a class="reference internal" href="../dev/api.html#bitcash.cashaddress.parse_cashaddress" title="bitcash.cashaddress.parse_cashaddress"><code class="xref py py-func docutils literal notranslate"><span class="pre">parse_cashaddress()</span></code></a>
 and <a class="reference internal" href="../dev/api.html#bitcash.cashaddress.generate_cashaddress" title="bitcash.cashaddress.generate_cashaddress"><code class="xref py py-func docutils literal notranslate"><span class="pre">generate_cashaddress()</span></code></a>:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="o">&gt;&gt;</span> <span class="kn">from</span> <span class="nn">bitcash.cashaddress</span> <span class="kn">import</span> <span class="n">generate_cashaddress</span><span class="p">,</span> <span class="n">parse_cashaddress</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="o">&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">bitcash.cashaddress</span><span class="w"> </span><span class="kn">import</span> <span class="n">generate_cashaddress</span><span class="p">,</span> <span class="n">parse_cashaddress</span>
 </span><span data-line="2"><span class="o">&gt;&gt;</span> <span class="n">cashaddr_uri</span> <span class="o">=</span> <span class="n">generate_cashaddress</span><span class="p">(</span>
-</span><span data-line="3">       <span class="s1">&#39;bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5&#39;</span><span class="p">,</span>
-</span><span data-line="4">       <span class="p">{</span><span class="s2">&quot;amount&quot;</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">,</span> <span class="s2">&quot;message&quot;</span><span class="p">:</span> <span class="s2">&quot;Satoshi Nakamoto&quot;</span><span class="p">}</span>
+</span><span data-line="3">       <span class="s1">'bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5'</span><span class="p">,</span>
+</span><span data-line="4">       <span class="p">{</span><span class="s2">"amount"</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">,</span> <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Satoshi Nakamoto"</span><span class="p">}</span>
 </span><span data-line="5">   <span class="p">)</span>
 </span><span data-line="6"><span class="o">&gt;&gt;</span> <span class="n">cashaddr_uri</span>
-</span><span data-line="7"><span class="s1">&#39;bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5?amount=0.1&amp;message=Satoshi+Nakamoto&#39;</span>
+</span><span data-line="7"><span class="s1">'bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5?amount=0.1&amp;message=Satoshi+Nakamoto'</span>
 </span><span data-line="8"><span class="o">&gt;&gt;</span> <span class="n">parse_cashaddress</span><span class="p">(</span><span class="n">cashaddr_uri</span><span class="p">)</span>
-</span><span data-line="9"><span class="p">(</span><span class="n">Address</span><span class="p">(</span><span class="s1">&#39;bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5&#39;</span><span class="p">),</span>
-</span><span data-line="10"> <span class="p">{</span><span class="s1">&#39;amount&#39;</span><span class="p">:</span> <span class="s1">&#39;0.1&#39;</span><span class="p">,</span> <span class="s1">&#39;message&#39;</span><span class="p">:</span> <span class="s1">&#39;Satoshi Nakamoto&#39;</span><span class="p">})</span>
+</span><span data-line="9"><span class="p">(</span><span class="n">Address</span><span class="p">(</span><span class="s1">'bitcoincash:qqrxvhnn88gmpczyxry254vcsnl6canmkqgt98lpn5'</span><span class="p">),</span>
+</span><span data-line="10"> <span class="p">{</span><span class="s1">'amount'</span><span class="p">:</span> <span class="s1">'0.1'</span><span class="p">,</span> <span class="s1">'message'</span><span class="p">:</span> <span class="s1">'Satoshi Nakamoto'</span><span class="p">})</span>
 </span></pre></div>
 </div>
 <p>As described in the <a class="reference external" href="BIP0021">spec</a>, the amount is considered in BCH. Further
