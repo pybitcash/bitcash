@@ -30,6 +30,22 @@ BCH_TO_SAT_MULTIPLIER = 100000000
 # TODO: Refactor constant above into a 'constants.py' file
 
 
+def _parse_protocol_version(version: str) -> tuple[int, int, int]:
+    """Parse an Electrum protocol version string like '1.5' or '1.5.0' into a 3-tuple."""
+    parts = version.split(".")
+    if not (2 <= len(parts) <= 3) or not all(
+        p.isascii() and p.isdigit() for p in parts
+    ):
+        raise InvalidEndpointResponse(f"Invalid Electrum protocol version: {version!r}")
+    nums = [int(p) for p in parts]
+    if len(nums) == 2:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+MIN_FULCRUM_PROTOCOL_VERSION = _parse_protocol_version(FULCRUM_PROTOCOL)
+
+
 def handshake(
     hostname: str, port: int, timeout: float = DEFAULT_SOCKET_TIMEOUT
 ) -> ssl.SSLSocket:
@@ -41,15 +57,46 @@ def handshake(
     try:
         ssock = context.wrap_socket(sock, server_hostname=hostname)
     except ssl.SSLError as e:
-        sock.close()
+        try:
+            sock.close()
+        except OSError:
+            pass
         raise TLSHandshakeError(
             f"TLS handshake with {hostname}:{port} failed: {e}"
         ) from e
-    ssock.settimeout(timeout)
+    except Exception:
+        try:
+            sock.close()
+        except OSError:
+            pass
+        raise
 
-    # send a server.version to establish protocol
-    _ = send_json_rpc_payload(ssock, "server.version", ["Bitcash", FULCRUM_PROTOCOL])
-    # if no errors, then handshake complete
+    # send a server.version to establish protocol and verify >= FULCRUM_PROTOCOL
+    try:
+        ssock.settimeout(timeout)
+        version_result = send_json_rpc_payload(
+            ssock, "server.version", ["Bitcash", FULCRUM_PROTOCOL]
+        )
+        if (
+            not isinstance(version_result, (list, tuple))
+            or len(version_result) < 2
+            or not isinstance(version_result[1], str)
+        ):
+            raise InvalidEndpointResponse(
+                f"Malformed server.version response from {hostname}:{port}: {version_result!r}"
+            )
+        negotiated = _parse_protocol_version(version_result[1])
+        if negotiated < MIN_FULCRUM_PROTOCOL_VERSION:
+            raise InvalidEndpointResponse(
+                f"Server {hostname}:{port} negotiated unsupported Electrum protocol "
+                f"{version_result[1]!r} (minimum required: {FULCRUM_PROTOCOL})"
+            )
+    except Exception:
+        try:
+            ssock.close()
+        except OSError:
+            pass
+        raise
 
     return ssock
 
@@ -274,7 +321,10 @@ class FulcrumProtocolAPI(BaseAPI):
 
     def get_unspent(self, address: str, *args, **kwargs) -> list[Unspent]:
         result = self._send_rpc(
-            "blockchain.address.listunspent", [address], *args, **kwargs
+            "blockchain.address.listunspent",
+            [address, "include_tokens"],
+            *args,
+            **kwargs,
         )
         blockheight = self.get_blockheight()
         unspents = []

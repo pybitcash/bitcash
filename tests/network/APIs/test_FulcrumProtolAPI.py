@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from bitcash.exceptions import TLSHandshakeError
+from bitcash.exceptions import InvalidEndpointResponse, TLSHandshakeError
 from bitcash.network.APIs import FulcrumProtocolAPI as _fapi
 from bitcash.network.APIs import SubscriptionHandle
 from bitcash.network.APIs.FulcrumProtocolAPI import FulcrumProtocolAPI
@@ -426,6 +426,24 @@ class TestFulcrumProtolAPI:
         unspents = self.api.get_unspent(BITCOIN_CASHADDRESS_CATKN)
         assert unspents == []
 
+    def test_get_unspent_passes_include_tokens(self):
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            if method == "blockchain.address.listunspent":
+                return []
+            if method == "blockchain.headers.get_tip":
+                return {"height": 845080}
+            raise AssertionError(f"Unexpected method: {method}")
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        assert self.api.get_unspent(BITCOIN_CASHADDRESS_CATKN) == []
+        assert calls[0] == (
+            "blockchain.address.listunspent",
+            [BITCOIN_CASHADDRESS_CATKN, "include_tokens"],
+        )
+
     def test_get_raw_transaction(self):
         return_result = {"dummy": "dummy"}
         self.monkeypatch.setattr(
@@ -648,3 +666,82 @@ class TestFulcrumTLS:
 
     def test_tls_error_is_a_failover_error(self):
         assert issubclass(TLSHandshakeError, NetworkAPI.IGNORED_ERRORS)
+
+
+class TestFulcrumHandshakeVersion:
+    def _mock_tls(self, monkeypatch):
+        raw_sock = MagicMock()
+        tls_sock = MagicMock()
+        monkeypatch.setattr(
+            socket, "create_connection", lambda addr, timeout=None: raw_sock
+        )
+        monkeypatch.setattr(
+            _fapi.context, "wrap_socket", lambda s, server_hostname=None: tls_sock
+        )
+        return raw_sock, tls_sock
+
+    @pytest.mark.parametrize(
+        "version", ["1.5", "1.5.0", "1.5.1", "1.6.0", "1.10", "1.10.0", "2.0"]
+    )
+    def test_handshake_accepts_supported_protocol_versions(self, monkeypatch, version):
+        _, tls_sock = self._mock_tls(monkeypatch)
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            return ["Fulcrum 1.11.0", version]
+
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        result_sock = _fapi.handshake("example.com", 50002, timeout=2.0)
+        assert result_sock is tls_sock
+        assert calls == [("server.version", ["Bitcash", _fapi.FULCRUM_PROTOCOL])]
+        tls_sock.close.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            ["ElectrumX", "1.4"],
+            ["ElectrumX", "1.4.2"],
+            ["ElectrumX", "1.4.9"],
+            ["ElectrumX", "0.9.0"],
+            ["Fulcrum"],
+            ["Fulcrum", ""],
+            ["Fulcrum", "1."],
+            ["Fulcrum", ".5"],
+            ["Fulcrum", "1..5"],
+            ["Fulcrum", "1.5 "],
+            ["Fulcrum", "1.²"],
+            ["Fulcrum", "١.٥"],
+            ["Fulcrum", "not-a-version"],
+            ["Fulcrum", "1.5.0.1"],
+            ["Fulcrum", 1.5],
+            "1.5.0",
+            None,
+        ],
+    )
+    def test_handshake_rejects_old_or_malformed_version_and_closes_socket(
+        self, monkeypatch, response
+    ):
+        _, tls_sock = self._mock_tls(monkeypatch)
+        monkeypatch.setattr(
+            _fapi,
+            "send_json_rpc_payload",
+            lambda sock, method, params, *args, **kwargs: response,
+        )
+        with pytest.raises(InvalidEndpointResponse):
+            _fapi.handshake("example.com", 50002, timeout=2.0)
+        tls_sock.close.assert_called_once()
+
+    def test_handshake_closes_socket_when_rpc_raises_and_ignores_close_error(
+        self, monkeypatch
+    ):
+        _, tls_sock = self._mock_tls(monkeypatch)
+        tls_sock.close.side_effect = OSError("close failed")
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("rpc failed")
+
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", boom)
+        with pytest.raises(RuntimeError, match="rpc failed"):
+            _fapi.handshake("example.com", 50002, timeout=2.0)
+        tls_sock.close.assert_called_once()
