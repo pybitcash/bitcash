@@ -59,6 +59,7 @@ def send_json_rpc_payload(
     method: str,
     params: list[Any],
     *args,
+    request_id: Union[int, str] = "bitcash",
     **kwargs,
 ) -> Any:
     """
@@ -69,7 +70,7 @@ def send_json_rpc_payload(
         "method": method,
         "params": params,
         "jsonrpc": "2.0",
-        "id": "bitcash",
+        "id": request_id,
     }
     payload_bytes = json.dumps(payload).encode() + b"\n"
     sock.sendall(payload_bytes)  # will raise ssl.SSLZeroReturnError if SSL closes
@@ -83,13 +84,24 @@ def send_json_rpc_payload(
     if data == b"":
         raise ConnectTimeout("TLS/SSL connection has been closed (EOF)")
     return_json = json.loads(data.decode(), parse_float=Decimal)
-    if return_json["jsonrpc"] != "2.0" or return_json["id"] != "bitcash":
+    resp_id = return_json.get("id") if isinstance(return_json, dict) else None
+    if (
+        not isinstance(return_json, dict)
+        or return_json.get("jsonrpc") != "2.0"
+        or type(resp_id) is not type(request_id)
+        or resp_id != request_id
+    ):
         raise ContentDecodingError(
             f"Returned json {return_json} is not valid json rpc 2.0"
         )
 
     if "error" in return_json:
         raise InvalidEndpointResponse(f"Error in returned json: {return_json['error']}")
+
+    if "result" not in return_json:
+        raise ContentDecodingError(
+            f"Returned json {return_json} is missing required 'result' field"
+        )
 
     return return_json["result"]
 
@@ -143,17 +155,64 @@ class FulcrumProtocolAPI(BaseAPI):
         self.network = network
         self.sock: Union[None, socket.socket, ssl.SSLSocket] = None
         self._sock_lock = threading.Lock()
+        self._rpc_id = 0
+
+    def _next_rpc_id(self) -> int:
+        # Caller must hold self._sock_lock
+        self._rpc_id += 1
+        return self._rpc_id
+
+    def _reset_socket(self) -> None:
+        # Caller must hold self._sock_lock
+        old_sock = self.sock
+        self.sock = None
+        if old_sock is not None:
+            try:
+                old_sock.close()
+            except OSError:
+                pass
 
     def _send_rpc(self, method: str, params: list[Any], *args, **kwargs) -> Any:
         """Send JSON-RPC with lock - ensures send+receive is atomic."""
+        caller_request_id = kwargs.pop("request_id", None)
         with self._sock_lock:
             if self.sock is None:
                 self.sock = handshake(self.hostname, self.port, self.timeout)
+            req_id = (
+                self._next_rpc_id() if caller_request_id is None else caller_request_id
+            )
             try:
-                return send_json_rpc_payload(self.sock, method, params, *args, **kwargs)
+                return send_json_rpc_payload(
+                    self.sock,
+                    method,
+                    params,
+                    *args,
+                    request_id=req_id,
+                    **kwargs,
+                )
             except ConnectTimeout:
+                self._reset_socket()
                 self.sock = handshake(self.hostname, self.port, self.timeout)
-                return send_json_rpc_payload(self.sock, method, params, *args, **kwargs)
+                retry_req_id = (
+                    self._next_rpc_id()
+                    if caller_request_id is None
+                    else caller_request_id
+                )
+                try:
+                    return send_json_rpc_payload(
+                        self.sock,
+                        method,
+                        params,
+                        *args,
+                        request_id=retry_req_id,
+                        **kwargs,
+                    )
+                except (ConnectTimeout, OSError, ContentDecodingError, ValueError):
+                    self._reset_socket()
+                    raise
+            except (OSError, ContentDecodingError, ValueError):
+                self._reset_socket()
+                raise
 
     @classmethod
     def get_default_endpoints(cls, network: NetworkStr) -> list[str]:

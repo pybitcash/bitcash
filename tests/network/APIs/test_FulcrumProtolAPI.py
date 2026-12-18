@@ -1,12 +1,15 @@
+import json
 import socket
+import ssl
 import threading
 import time
 from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
+from requests.exceptions import ConnectTimeout, ContentDecodingError
 
-from bitcash.exceptions import TLSHandshakeError
+from bitcash.exceptions import InvalidEndpointResponse, TLSHandshakeError
 from bitcash.network.APIs import FulcrumProtocolAPI as _fapi
 from bitcash.network.APIs import SubscriptionHandle
 from bitcash.network.APIs.FulcrumProtocolAPI import FulcrumProtocolAPI
@@ -26,7 +29,7 @@ class DummySendPayload:
     def __init__(self, return_result):
         self.return_result = return_result
 
-    def __call__(self, sock, message, payload):
+    def __call__(self, sock, message, payload, *args, **kwargs):
         return self.return_result[message]
 
 
@@ -648,3 +651,151 @@ class TestFulcrumTLS:
 
     def test_tls_error_is_a_failover_error(self):
         assert issubclass(TLSHandshakeError, NetworkAPI.IGNORED_ERRORS)
+
+
+class TestFulcrumSocketResetAndRpcId:
+    def test_incrementing_rpc_ids_and_mismatch_rejected(self):
+        sent_ids = []
+        mock_sock = MagicMock()
+
+        def fake_sendall(data: bytes):
+            req = json.loads(data.decode())
+            sent_ids.append(req["id"])
+
+        mock_sock.sendall.side_effect = fake_sendall
+        mock_sock.recv.side_effect = [
+            b'{"jsonrpc":"2.0","id":1,"result":{"height":100}}\n',
+            b'{"jsonrpc":"2.0","id":2,"result":{"height":101}}\n',
+        ]
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        api.sock = mock_sock
+        assert api.get_blockheight() == 100
+        assert api.get_blockheight() == 101
+        assert sent_ids == [1, 2]
+
+        # Stale/mismatched response id raises ContentDecodingError and resets socket
+        mock_sock.recv.side_effect = [
+            b'{"jsonrpc":"2.0","id":1,"result":{"height":999}}\n'
+        ]
+        with pytest.raises(ContentDecodingError):
+            api.get_blockheight()
+        assert sent_ids == [1, 2, 3]
+        assert api.sock is None
+        mock_sock.close.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            socket.timeout("timed out"),
+            BrokenPipeError("broken pipe"),
+            ConnectionResetError("reset"),
+            ssl.SSLError("ssl failure"),
+            ssl.SSLZeroReturnError("ssl eof"),
+            ContentDecodingError("bad framing"),
+            json.JSONDecodeError("bad json", "x", 0),
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"),
+        ],
+    )
+    def test_socket_reset_and_recovery_after_transport_or_decode_error(
+        self, monkeypatch, exc
+    ):
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        attempts = [0]
+
+        def fake_send(sock, method, params, *args, request_id="bitcash", **kwargs):
+            attempts[0] += 1
+            if attempts[0] == 1:
+                raise exc
+            return {"height": 850_000}
+
+        monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        with pytest.raises(type(exc)):
+            api.get_blockheight()
+
+        assert api.sock is None
+        sockets[0].close.assert_called_once()
+
+        # Subsequent call opens a fresh socket and succeeds
+        assert api.get_blockheight() == 850_000
+        assert len(sockets) == 2
+        assert api.sock is sockets[1]
+
+    def test_socket_reset_when_connect_timeout_retry_also_fails(self, monkeypatch):
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        def always_eof(sock, method, params, *args, request_id="bitcash", **kwargs):
+            raise ConnectTimeout("EOF")
+
+        monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", always_eof)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        with pytest.raises(ConnectTimeout):
+            api.get_blockheight()
+
+        assert len(sockets) == 2
+        sockets[0].close.assert_called_once()
+        sockets[1].close.assert_called_once()
+        assert api.sock is None
+
+    def test_json_rpc_error_keeps_socket_open(self):
+        mock_sock = MagicMock()
+        mock_sock.recv.return_value = (
+            b'{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"bad request"}}\n'
+        )
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        api.sock = mock_sock
+
+        with pytest.raises(InvalidEndpointResponse):
+            api.get_blockheight()
+
+        assert api.sock is mock_sock
+        mock_sock.close.assert_not_called()
+
+    def test_null_result_and_caller_request_id(self):
+        mock_sock = MagicMock()
+        mock_sock.recv.return_value = b'{"jsonrpc":"2.0","id":"custom","result":null}\n'
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        api.sock = mock_sock
+
+        assert api._send_rpc("server.ping", [], request_id="custom") is None
+        assert api.sock is mock_sock
+        mock_sock.close.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "raw_response",
+        [
+            b'{"jsonrpc":"2.0","id":1}\n',
+            b'{"jsonrpc":"2.0","id":true,"result":1}\n',
+            b'{"jsonrpc":"2.0","id":1.0,"result":1}\n',
+            b"null\n",
+            b"[1, 2]\n",
+        ],
+    )
+    def test_malformed_or_type_mismatched_json_rpc_raises_and_resets_socket(
+        self, raw_response
+    ):
+        mock_sock = MagicMock()
+        mock_sock.recv.return_value = raw_response
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        api.sock = mock_sock
+
+        with pytest.raises(ContentDecodingError):
+            api._send_rpc("server.ping", [])
+        assert api.sock is None
+        mock_sock.close.assert_called_once()
