@@ -27,6 +27,9 @@ FULCRUM_PROTOCOL = "1.5.0"
 DEFAULT_SOCKET_TIMEOUT = 5.0
 # Upper bound on a single buffered response, so a server cannot exhaust memory
 MAX_RESPONSE_SIZE = 128 * 1024 * 1024
+# Subscription messages only carry an address and a status hash (~200 bytes),
+# so they get a much smaller bound
+MAX_SUBSCRIPTION_MESSAGE_SIZE = 64 * 1024
 
 BCH_TO_SAT_MULTIPLIER = 100000000
 # TODO: Refactor constant above into a 'constants.py' file
@@ -380,10 +383,6 @@ class FulcrumProtocolAPI(BaseAPI):
                     if not chunk:
                         raise ConnectionError("Connection closed by the server")
                     buffer += chunk
-                    if len(buffer) > MAX_RESPONSE_SIZE:
-                        raise ValueError(
-                            f"Message is larger than {MAX_RESPONSE_SIZE} bytes"
-                        )
                     while b"\n" in buffer:
                         line, buffer = buffer.split(b"\n", 1)
                         if not line:
@@ -400,6 +399,12 @@ class FulcrumProtocolAPI(BaseAPI):
                                 else msg.get("result")
                             )
                             callback(address, status)
+                    # what is left is a single, still incomplete, message
+                    if len(buffer) > MAX_SUBSCRIPTION_MESSAGE_SIZE:
+                        raise ValueError(
+                            "Message is larger than "
+                            f"{MAX_SUBSCRIPTION_MESSAGE_SIZE} bytes"
+                        )
             except (OSError, ValueError) as e:
                 if not stop_event.is_set():
                     callback(address, f"error: {str(e)}")

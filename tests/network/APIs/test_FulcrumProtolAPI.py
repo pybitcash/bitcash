@@ -626,7 +626,7 @@ class TestFulcrumSubscription:
         mock_socket.recv.return_value = b"x" * 8
 
         self.monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: mock_socket)
-        self.monkeypatch.setattr(_fapi, "MAX_RESPONSE_SIZE", 20)
+        self.monkeypatch.setattr(_fapi, "MAX_SUBSCRIPTION_MESSAGE_SIZE", 20)
 
         api = FulcrumProtocolAPI("dummy.com:50002")
         received = []
@@ -642,6 +642,36 @@ class TestFulcrumSubscription:
         ]
         assert mock_socket.recv.call_count == 3
         mock_socket.close.assert_called_once()
+
+    def test_subscribe_address_size_limit_is_per_message(self):
+        """Several small messages in one chunk may add up to more than the limit."""
+        mock_socket = MagicMock()
+        notification = (
+            b'{"jsonrpc":"2.0","method":"blockchain.address.subscribe",'
+            b'"params":["addr","%s"]}\n'
+        )
+        burst = b"".join(notification % status for status in (b"h1", b"h2", b"h3"))
+        mock_socket.recv.side_effect = [burst, b""]
+
+        self.monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: mock_socket)
+        self.monkeypatch.setattr(_fapi, "MAX_SUBSCRIPTION_MESSAGE_SIZE", 100)
+        assert len(burst) > 100
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        received = []
+
+        def callback(address, status):
+            received.append((address, status))
+
+        api.subscribe_address(BITCOIN_CASHADDRESS_CATKN, callback)
+        time.sleep(0.1)
+
+        assert received == [
+            (BITCOIN_CASHADDRESS_CATKN, "h1"),
+            (BITCOIN_CASHADDRESS_CATKN, "h2"),
+            (BITCOIN_CASHADDRESS_CATKN, "h3"),
+            (BITCOIN_CASHADDRESS_CATKN, "error: Connection closed by the server"),
+        ]
 
 
 class TestSendJsonRpcPayload:
