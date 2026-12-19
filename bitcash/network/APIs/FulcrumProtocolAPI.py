@@ -26,7 +26,7 @@ context = ssl.create_default_context()
 FULCRUM_PROTOCOL = "1.5.0"
 DEFAULT_SOCKET_TIMEOUT = 5.0
 # Upper bound on a single buffered response, so a server cannot exhaust memory
-MAX_RESPONSE_SIZE = 64 * 1024 * 1024
+MAX_RESPONSE_SIZE = 128 * 1024 * 1024
 
 BCH_TO_SAT_MULTIPLIER = 100000000
 # TODO: Refactor constant above into a 'constants.py' file
@@ -75,7 +75,8 @@ def send_json_rpc_payload(
     }
     payload_bytes = json.dumps(payload).encode() + b"\n"
     sock.sendall(payload_bytes)  # will raise ssl.SSLZeroReturnError if SSL closes
-    data = b""
+    # bytearray, as appending to bytes copies the whole buffer on every chunk
+    data = bytearray()
     # the message is complete once it has the endline char
     while not data.endswith(b"\n"):
         chunk = sock.recv(4096)
