@@ -5,6 +5,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
+from requests.exceptions import ConnectTimeout
 
 from bitcash.exceptions import InvalidEndpointResponse, TLSHandshakeError
 from bitcash.network.APIs import FulcrumProtocolAPI as _fapi
@@ -445,16 +446,117 @@ class TestFulcrumProtolAPI:
         )
 
     def test_get_raw_transaction(self):
-        return_result = {"dummy": "dummy"}
-        self.monkeypatch.setattr(
-            _fapi,
-            "send_json_rpc_payload",
-            DummySendPayload({"blockchain.transaction.get": return_result}),
-        )
-        tx = self.api.get_raw_transaction(
-            "446f83e975d2870de740917df1b5221aa4bc52c6e2540188f5897c4ce775b7f4",
-        )
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            if params[1] is False:
+                return "0200000000"
+            return {"dummy": "dummy"}
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        txid = "446f83e975d2870de740917df1b5221aa4bc52c6e2540188f5897c4ce775b7f4"
+        tx = self.api.get_raw_transaction(txid)
         assert tx == {"dummy": "dummy"}
+        assert calls[-1] == ("blockchain.transaction.get", [txid, True])
+
+        tx_hex = self.api.get_raw_transaction(txid, verbose=False)
+        assert tx_hex == "0200000000"
+        assert calls[-1] == ("blockchain.transaction.get", [txid, False])
+
+        for bad_verbose in (1, 0, "false", None):
+            with pytest.raises(TypeError, match="verbose must be a bool"):
+                self.api.get_raw_transaction(txid, verbose=bad_verbose)  # type: ignore[arg-type]
+
+    def test_connect_disconnect_close_and_context_manager(self):
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        self.monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        assert api.sock is None
+
+        # connect() is idempotent when already connected
+        api.connect()
+        api.connect()
+        assert len(sockets) == 1
+        assert api.sock is sockets[0]
+
+        # disconnect() closes socket and clears api.sock; idempotent when already disconnected
+        api.disconnect()
+        assert api.sock is None
+        sockets[0].close.assert_called_once()
+        api.disconnect()
+
+        # close() alias works and tolerates OSError from sock.close()
+        api.connect()
+        assert len(sockets) == 2
+        sockets[1].close.side_effect = OSError("already closed")
+        api.close()
+        assert api.sock is None
+
+        # context manager connects on entry and disconnects on exit (including on exception)
+        with FulcrumProtocolAPI("dummy.com:50002") as ctx_api:
+            assert ctx_api.sock is sockets[2]
+        assert ctx_api.sock is None
+        sockets[2].close.assert_called_once()
+
+        ctx_api2 = FulcrumProtocolAPI("dummy.com:50002")
+        with pytest.raises(RuntimeError, match="boom"):
+            with ctx_api2:
+                assert ctx_api2.sock is sockets[3]
+                raise RuntimeError("boom")
+        assert ctx_api2.sock is None
+        sockets[3].close.assert_called_once()
+
+    def test_send_rpc_public(self):
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            return ["Fulcrum", "1.5.0"]
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        assert self.api.send_rpc("server.ping") == ["Fulcrum", "1.5.0"]
+        assert calls[-1] == ("server.ping", [])
+
+        assert self.api.send_rpc("blockchain.headers.get_tip", []) == [
+            "Fulcrum",
+            "1.5.0",
+        ]
+        assert calls[-1] == ("blockchain.headers.get_tip", [])
+
+        with pytest.raises(TypeError, match="method must be a str"):
+            self.api.send_rpc(123)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="method cannot be empty"):
+            self.api.send_rpc("")
+        with pytest.raises(TypeError, match="params must be a list or None"):
+            self.api.send_rpc("blockchain.address.get_balance", BITCOIN_CASHADDRESS_CATKN)  # type: ignore[arg-type]
+
+        # Reconnect closes stale socket and clears self.sock if reconnect handshake fails
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            if len(sockets) == 1:
+                raise OSError("reconnect failed")
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        def eof_send(sock, method, params, *args, **kwargs):
+            raise ConnectTimeout("EOF")
+
+        self.monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", eof_send)
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        with pytest.raises(OSError, match="reconnect failed"):
+            api.send_rpc("server.ping")
+        assert api.sock is None
+        sockets[0].close.assert_called_once()
 
 
 class TestSubscriptionHandle:
