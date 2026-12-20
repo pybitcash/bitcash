@@ -75,7 +75,7 @@ def bytes_to_wif(
     return b58encode_check(private_key)
 
 
-def wif_is_compressed(decoded: bytes) -> bool:
+def is_wif_compressed(decoded: bytes) -> bool:
     """Whether a decoded WIF carries the compression flag
 
     A decoded WIF is the version byte and the 32-byte private key, followed by
@@ -116,7 +116,7 @@ def wif_to_bytes(wif: str, regtest: bool = False) -> tuple[bytes, bool, str]:
         )
 
     # Remove version byte and, if present, compression flag.
-    compressed = wif_is_compressed(private_key)
+    compressed = is_wif_compressed(private_key)
     private_key = private_key[1 : 1 + PRIVATE_KEY_LENGTH]
 
     return private_key, compressed, version
@@ -132,7 +132,7 @@ def wif_checksum_check(wif: str) -> bool:
         return False
 
     try:
-        wif_is_compressed(decoded)
+        is_wif_compressed(decoded)
     except ValueError:
         return False
 
