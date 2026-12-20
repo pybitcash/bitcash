@@ -9,6 +9,9 @@ from bitcash.types import CashAddressVersion, Network
 from bitcash.utils import varint_to_int
 
 CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+CHECKSUM_LENGTH = 8
+# Hash size in bytes for each value of the three size bits of the version byte
+HASH_SIZES = (20, 24, 28, 32, 40, 48, 56, 64)
 
 
 def polymod(values: list[int]) -> int:
@@ -280,23 +283,29 @@ class Address:
             raise InvalidAddress("Cash address contains more than one colon character")
 
         prefix, base32string = address.split(":")
+        if prefix not in cls.VERSION_SUFFIXES:
+            raise InvalidAddress(f"Unknown cash address prefix: {prefix}")
         decoded = b32decode(base32string)
 
         if not verify_checksum(prefix, decoded):
             raise InvalidAddress(
                 "Bad cash address checksum for address {}".format(address)
             )
-        converted = convertbits(decoded, 5, 8)
+        # without padding, to reject leftover bits that are not zero
+        converted = convertbits(decoded[:-CHECKSUM_LENGTH], 5, 8, pad=False)
+        if converted is None:
+            raise InvalidAddress("Cash address has invalid characters or padding")
+        if not converted or converted[0] not in cls.ADDRESS_TYPES:
+            raise InvalidAddress("Could not determine address version")
 
-        try:
-            assert converted is not None, "Error converting payload bits"
-            version = cls.ADDRESS_TYPES[converted[0]]
-        except (KeyError, AssertionError) as e:
-            raise InvalidAddress(f"Could not determine address version: {e}")
+        version_byte, payload = converted[0], converted[1:]
+        hash_size = HASH_SIZES[version_byte & 0x07]
+        if len(payload) != hash_size:
+            raise InvalidAddress(
+                f"Cash address payload is {len(payload)} bytes, expected {hash_size}"
+            )
 
-        version += cls.VERSION_SUFFIXES[prefix]
-
-        payload = converted[1:-6]
+        version = cls.ADDRESS_TYPES[version_byte] + cls.VERSION_SUFFIXES[prefix]
         return cls(version, payload)
 
 
