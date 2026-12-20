@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 from bitcash.network.http import session
 from bitcash.exceptions import (
     InvalidEndpointURLProvided,
@@ -16,6 +16,34 @@ from bitcash.types import NFTCapability, Network, NetworkStr
 CASHTOKEN_ADDRESSES_PAGE_SIZE = 1000
 UNSPENT_PAGE_SIZE = 1000
 TRANSACTIONS_PAGE_SIZE = 1000
+
+# Keyset pagination over outputs. Rows are ordered by a unique key and every
+# page starts after the last row of the previous one, so outputs created or
+# spent between two requests cannot shift rows across a page boundary.
+# output_index is deliberately the leading sort key: ordering by the primary
+# key (transaction_hash, output_index) makes Postgres walk that whole index
+# once a cursor is set, which runs into the server's statement timeout.
+PAGE_VARIABLES = "$limit: Int!, $after_index: bigint!, $after_hash: bytea!"
+PAGE_CURSOR = """
+      _and: [
+        {
+          _or: [
+            { output_index: { _gt: $after_index } }
+            {
+              output_index: { _eq: $after_index }
+              transaction_hash: { _gt: $after_hash }
+            }
+          ]
+        }
+      ]"""
+PAGE_ARGUMENTS = """
+    order_by: [{ output_index: asc }, { transaction_hash: asc }]
+    limit: $limit"""
+# sorts before every output
+PAGE_START = {"after_index": "-1", "after_hash": "\\x"}
+
+# Sort height of transactions that are not in a block yet
+UNCONFIRMED_HEIGHT = float("inf")
 
 
 class ChaingraphAPI(BaseAPI):
@@ -69,6 +97,33 @@ class ChaingraphAPI(BaseAPI):
         if "errors" in json:
             raise InvalidEndpointResponse(json)
         return json
+
+    def paginate(
+        self,
+        query: str,
+        variables: dict[str, Any],
+        root: str,
+        page_size: int,
+        *args,
+        **kwargs,
+    ) -> Iterator[dict[str, Any]]:
+        """Yield the data of each page of a keyset paginated query
+
+        The query must use ``PAGE_VARIABLES``, ``PAGE_CURSOR`` and
+        ``PAGE_ARGUMENTS`` on ``root``, and select ``output_index`` and
+        ``transaction_hash``.
+        """
+        variables = {**variables, **PAGE_START, "limit": page_size}
+        while True:
+            data = self.send_request(
+                {"query": query, "variables": variables}, *args, **kwargs
+            )["data"]
+            yield data
+            rows = data[root]
+            if len(rows) < page_size:
+                return
+            variables["after_index"] = rows[-1]["output_index"]
+            variables["after_hash"] = rows[-1]["transaction_hash"]
 
     @classmethod
     def get_default_endpoints(cls, network: NetworkStr) -> list[str]:
@@ -137,15 +192,10 @@ query GetUTXO($lb: _text, $node: String!) {
         return sum([int(_["value_satoshis"]) for _ in data])
 
     def get_transactions(self, address: str, *args, **kwargs) -> list[str]:
-        query = """
-query GetOutputs($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
-  block(
-    limit: 1
-    order_by: { height: desc }
-    where: { accepted_by: { node: { name: { _like: $node } } } }
-  ) {
-    height
-  }
+        query = (
+            "query GetOutputs($lb: _text!, $node: String!, "
+            + PAGE_VARIABLES
+            + """) {
   search_output(
     args: { locking_bytecode_hex: $lb }
     where: {
@@ -162,12 +212,15 @@ query GetOutputs($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
             }
           }
         }
-      ]
-    }
-    limit: $limit
-    offset: $offset
+      ]"""
+            + PAGE_CURSOR
+            + """
+    }"""
+            + PAGE_ARGUMENTS
+            + """
   ) {
     transaction_hash
+    output_index
     transaction {
       block_inclusions {
         block {
@@ -188,31 +241,21 @@ query GetOutputs($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
   }
 }
 """
+        )
         variables: dict[str, Any] = {
             "lb": f"{{{Address.from_string(address).scriptcode.hex()}}}",
             "node": self.node_like,
         }
-        _PAGE_SIZE = TRANSACTIONS_PAGE_SIZE
-        blockheight = None
         transactions = []
-        offset = 0
-        while True:
-            variables["limit"] = _PAGE_SIZE
-            variables["offset"] = offset
-            json = self.send_request(
-                {"query": query, "variables": variables}, *args, **kwargs
-            )
-            data = json["data"]
-            if blockheight is None:
-                blockheight = int(data["block"][0]["height"])
-            rows = data["search_output"]
-            for output in rows:
+        for data in self.paginate(
+            query, variables, "search_output", TRANSACTIONS_PAGE_SIZE, *args, **kwargs
+        ):
+            for output in data["search_output"]:
                 # outputs
                 block_inclusions = output["transaction"]["block_inclusions"]
                 if len(block_inclusions) == 0:
-                    # assume next block confirmation,
                     # only needed to sort transactions
-                    height = blockheight + 1
+                    height = UNCONFIRMED_HEIGHT
                 else:
                     height = int(block_inclusions[0]["block"]["height"])
                 transactions.append((output["transaction_hash"][2:], height))
@@ -223,19 +266,16 @@ query GetOutputs($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
                 input_ = output["spent_by"][0]["transaction"]
                 block_inclusions = input_["block_inclusions"]
                 if len(block_inclusions) == 0:
-                    height = blockheight + 1
+                    height = UNCONFIRMED_HEIGHT
                 else:
                     height = int(block_inclusions[0]["block"]["height"])
                 transactions.append((input_["hash"][2:], height))
-            if len(rows) < _PAGE_SIZE:
-                break
-            offset += _PAGE_SIZE
         # sort by block height
         transactions.sort(key=lambda x: x[1])
         transactions = [_[0] for _ in transactions][::-1]
         # remove duplicates, when address pays itself, spending tx and locking
         # tx are same transactions
-        transactions = sorted(set(transactions), key=lambda x: transactions.index(x))
+        transactions = list(dict.fromkeys(transactions))
         return transactions
 
     def get_transaction(self, txid: str, *args, **kwargs) -> Transaction:
@@ -327,8 +367,10 @@ query GetOutput($tx: bytea!, $txind: bigint!, $node: String!) {
         return int(json["data"]["output"][0]["value_satoshis"])
 
     def get_unspent(self, address: str, *args, **kwargs) -> list[Unspent]:
-        query = """
-query GetUTXO($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
+        query = (
+            "query GetUTXO($lb: _text!, $node: String!, "
+            + PAGE_VARIABLES
+            + """) {
   block(
     limit: 1
     order_by: { height: desc }
@@ -353,10 +395,12 @@ query GetUTXO($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
             }
           }
         }
-      ]
-    }
-    limit: $limit
-    offset: $offset
+      ]"""
+            + PAGE_CURSOR
+            + """
+    }"""
+            + PAGE_ARGUMENTS
+            + """
   ) {
     transaction_hash
     output_index
@@ -376,31 +420,27 @@ query GetUTXO($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
   }
 }
 """
+        )
         variables: dict[str, Any] = {
             "lb": f"{{{Address.from_string(address).scriptcode.hex()}}}",
             "node": self.node_like,
         }
-        _PAGE_SIZE = UNSPENT_PAGE_SIZE
-        blockheight = None
         unspents = []
-        offset = 0
-        while True:
-            variables["limit"] = _PAGE_SIZE
-            variables["offset"] = offset
-            data = self.send_request(
-                {"query": query, "variables": variables}, *args, **kwargs
-            )["data"]
-            if blockheight is None:
-                blockheight = int(data["block"][0]["height"])
-            rows = data["search_output"]
-            for utxo in rows:
+        for data in self.paginate(
+            query, variables, "search_output", UNSPENT_PAGE_SIZE, *args, **kwargs
+        ):
+            # the tip can move between pages, count from this page's tip
+            blockheight = int(data["block"][0]["height"])
+            for utxo in data["search_output"]:
                 block_inclusions = utxo["transaction"]["block_inclusions"]
                 if len(block_inclusions) == 0:
                     # unconfirmed
                     confirmations = 0
                 else:
-                    confirmations = (
-                        -int(block_inclusions[0]["block"]["height"]) + blockheight + 1
+                    # an output in a block is confirmed at least once
+                    confirmations = max(
+                        -int(block_inclusions[0]["block"]["height"]) + blockheight + 1,
+                        1,
                     )
                 token_category = utxo["token_category"]
                 if token_category:
@@ -425,9 +465,6 @@ query GetUTXO($lb: _text!, $node: String!, $limit: Int!, $offset: Int!) {
                         token_amount or None,  # 0 amount is None
                     )
                 )
-            if len(rows) < _PAGE_SIZE:
-                break
-            offset += _PAGE_SIZE
         return unspents
 
     def get_raw_transaction(self, txid: str, *args, **kwargs) -> dict[str, Any]:
@@ -518,7 +555,8 @@ query GetTransactionDetails($tx: bytea!, $node: String!) {
 
         query = (
             "query GetCashtokenAddresses"
-            "($category: bytea!, $node: String!, $limit: Int!, $offset: Int!"
+            "($category: bytea!, $node: String!, "
+            + PAGE_VARIABLES
             + extra_decls
             + """) {
   output(
@@ -540,27 +578,25 @@ query GetTransactionDetails($tx: bytea!, $node: String!) {
             }
           }
         }
-      ]
-    }
-    limit: $limit
-    offset: $offset
+      ]"""
+            + PAGE_CURSOR
+            + """
+    }"""
+            + PAGE_ARGUMENTS
+            + """
   ) {
+    transaction_hash
+    output_index
     locking_bytecode
   }
 }"""
         )
 
-        _PAGE_SIZE = CASHTOKEN_ADDRESSES_PAGE_SIZE
         addresses: set[str] = set()
-        offset = 0
-        while True:
-            variables["limit"] = _PAGE_SIZE
-            variables["offset"] = offset
-            json = self.send_request(
-                {"query": query, "variables": variables}, *args, **kwargs
-            )
-            rows = json["data"]["output"]
-            for output in rows:
+        for data in self.paginate(
+            query, variables, "output", CASHTOKEN_ADDRESSES_PAGE_SIZE, *args, **kwargs
+        ):
+            for output in data["output"]:
                 try:
                     scriptcode = bytes.fromhex(output["locking_bytecode"][2:])
                     addresses.add(
@@ -568,9 +604,6 @@ query GetTransactionDetails($tx: bytea!, $node: String!) {
                     )
                 except ValueError:
                     pass
-            if len(rows) < _PAGE_SIZE:
-                break
-            offset += _PAGE_SIZE
         return addresses
 
     def broadcast_tx(self, tx_hex: str, *args, **kwargs) -> bool:  # pragma: no cover

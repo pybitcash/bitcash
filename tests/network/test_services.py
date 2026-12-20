@@ -16,6 +16,7 @@ from bitcash.network.services import (
     ChaingraphAPI,
     NetworkAPI,
     get_endpoints_for,
+    get_paginated_timeout,
     get_sanitized_endpoints_for,
     set_service_timeout,
 )
@@ -50,6 +51,19 @@ def test_set_service_timeout():
     assert updated == 3
 
     set_service_timeout(original)
+
+
+def test_paginated_timeout_follows_service_timeout():
+    chaingraph = ChaingraphAPI("https://dummy.com/v1/graphql")
+    other = BitcoinDotComAPI("https://dummy.com/v2/")
+    original = bitcash.network.services.DEFAULT_TIMEOUT  # pyright: ignore
+    try:
+        set_service_timeout(3)
+        # only Chaingraph answers in pages and gets the longer timeout
+        assert get_paginated_timeout(chaingraph) == 36
+        assert get_paginated_timeout(other) == 3
+    finally:
+        set_service_timeout(original)
 
 
 class MockBackend(NetworkAPI):
