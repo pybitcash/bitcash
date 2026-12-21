@@ -1,5 +1,6 @@
 import pytest
 from bitcash import crypto
+from bitcash.base58 import b58encode_check
 
 from bitcash.curve import Point
 from bitcash.format import (
@@ -102,6 +103,17 @@ class TestBytesToWIF:
         )
 
 
+# Decoded WIFs with a valid version byte that are not a 32-byte key with an
+# optional compression flag
+INVALID_WIF_PAYLOADS = [
+    pytest.param(b"\x80", id="no key"),
+    pytest.param(b"\x80" + b"\x02" * 31, id="truncated"),
+    pytest.param(b"\x80" + b"\x02" * 32 + b"\x02", id="unknown flag"),
+    pytest.param(b"\x80" + b"\x02" * 33 + b"\x01", id="overlong"),
+    pytest.param(b"\xef" + b"\x02" * 32 + b"\x01\x01", id="two flags"),
+]
+
+
 class TestWIFToBytes:
     def test_mainnet(self):
         assert wif_to_bytes(WALLET_FORMAT_MAIN) == (PRIVATE_KEY_BYTES, False, "main")
@@ -134,6 +146,17 @@ class TestWIFToBytes:
         with pytest.raises(ValueError):
             wif_to_bytes(BITCOIN_ADDRESS)
 
+    def test_uncompressed_key_ending_with_flag_byte(self):
+        private_key = b"\x02" * 31 + b"\x01"
+        wif = b58encode_check(b"\x80" + private_key)
+        assert wif_to_bytes(wif) == (private_key, False, "main")
+
+    @pytest.mark.parametrize("payload", INVALID_WIF_PAYLOADS)
+    def test_invalid_length(self, payload):
+        # the checksum is valid
+        with pytest.raises(ValueError, match="32-byte private key"):
+            wif_to_bytes(b58encode_check(payload))
+
 
 class TestWIFChecksumCheck:
     def test_wif_checksum_check_main_success(self):
@@ -156,6 +179,10 @@ class TestWIFChecksumCheck:
 
     def test_wif_checksum_check_other_failure(self):
         assert not wif_checksum_check(BITCOIN_ADDRESS)
+
+    @pytest.mark.parametrize("payload", INVALID_WIF_PAYLOADS)
+    def test_wif_checksum_check_invalid_length(self, payload):
+        assert not wif_checksum_check(b58encode_check(payload))
 
 
 class TestPublicKeyToCoords:

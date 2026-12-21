@@ -29,6 +29,7 @@ PUBLIC_KEY_UNCOMPRESSED = b"\x04"
 PUBLIC_KEY_COMPRESSED_EVEN_Y = b"\x02"
 PUBLIC_KEY_COMPRESSED_ODD_Y = b"\x03"
 PRIVATE_KEY_COMPRESSED_PUBKEY = b"\x01"
+PRIVATE_KEY_LENGTH = 32
 
 
 def verify_sig(signature: bytes, data: bytes, public_key: bytes) -> bool:
@@ -74,6 +75,27 @@ def bytes_to_wif(
     return b58encode_check(private_key)
 
 
+def is_wif_compressed(decoded: bytes) -> bool:
+    """Whether a decoded WIF carries the compression flag
+
+    A decoded WIF is the version byte and the 32-byte private key, followed by
+    the compression flag when the public key is compressed.
+
+    :raises ValueError: If the decoded WIF has any other layout.
+    """
+    if len(decoded) == 1 + PRIVATE_KEY_LENGTH:
+        return False
+    if (
+        len(decoded) == 1 + PRIVATE_KEY_LENGTH + 1
+        and decoded[-1:] == PRIVATE_KEY_COMPRESSED_PUBKEY
+    ):
+        return True
+    raise ValueError(
+        "WIF must decode to a 32-byte private key, optionally followed by the"
+        " compression flag."
+    )
+
+
 def wif_to_bytes(wif: str, regtest: bool = False) -> tuple[bytes, bool, str]:
     private_key = b58decode_check(wif)
 
@@ -94,10 +116,8 @@ def wif_to_bytes(wif: str, regtest: bool = False) -> tuple[bytes, bool, str]:
         )
 
     # Remove version byte and, if present, compression flag.
-    if len(wif) == 52 and private_key[-1] == 1:
-        private_key, compressed = private_key[1:-1], True
-    else:
-        private_key, compressed = private_key[1:], False
+    compressed = is_wif_compressed(private_key)
+    private_key = private_key[1 : 1 + PRIVATE_KEY_LENGTH]
 
     return private_key, compressed, version
 
@@ -108,10 +128,15 @@ def wif_checksum_check(wif: str) -> bool:
     except ValueError:
         return False
 
-    if decoded[:1] in (MAIN_PRIVATE_KEY, TEST_PRIVATE_KEY, REGTEST_PRIVATE_KEY):
-        return True
+    if decoded[:1] not in (MAIN_PRIVATE_KEY, TEST_PRIVATE_KEY, REGTEST_PRIVATE_KEY):
+        return False
 
-    return False
+    try:
+        is_wif_compressed(decoded)
+    except ValueError:
+        return False
+
+    return True
 
 
 def public_key_to_address(public_key: bytes, version: str = "main") -> str:
