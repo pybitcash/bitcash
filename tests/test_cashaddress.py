@@ -4,6 +4,8 @@ import pytest
 
 from bitcash.cashaddress import (
     Address,
+    b32encode,
+    calculate_checksum,
     convertbits,
     generate_cashaddress,
     parse_cashaddress,
@@ -44,6 +46,17 @@ class BadStr:
     # Class needed to raise exception on str()
     def __str__(self):
         raise Exception("Bad string")
+
+
+def encode_cashaddress(prefix: str, data: list[int]) -> str:
+    """Encode 5-bit groups as a cash address with a valid checksum"""
+    return prefix + ":" + b32encode(data + calculate_checksum(prefix, data))
+
+
+def to_5bit(version_byte: int, payload: list[int]) -> list[int]:
+    data = convertbits([version_byte] + payload, 8, 5)
+    assert data is not None
+    return data
 
 
 class TestAddress:
@@ -116,6 +129,54 @@ class TestAddress:
             Address.from_string(
                 "bitcoincash:qxfyvx77v2pmgc0vulwlfkl3uzjgh5gnmqedjjrtq6"
             )
+
+    def test_from_string_unknown_prefix(self):
+        address = encode_cashaddress("bitcoin", to_5bit(0, [1] * 20))
+        with pytest.raises(InvalidAddress, match="Unknown cash address prefix"):
+            Address.from_string(address)
+
+    @pytest.mark.parametrize(
+        "version_byte,size",
+        [(0, 19), (0, 21), (0, 32), (8, 19), (8, 21), (11, 20), (11, 31), (11, 33)],
+    )
+    def test_from_string_wrong_payload_length(self, version_byte, size):
+        address = encode_cashaddress("bitcoincash", to_5bit(version_byte, [1] * size))
+        with pytest.raises(InvalidAddress, match="expected"):
+            Address.from_string(address)
+
+    def test_from_string_no_payload(self):
+        with pytest.raises(InvalidAddress, match="Could not determine address version"):
+            Address.from_string(encode_cashaddress("bitcoincash", []))
+        # version byte only
+        with pytest.raises(InvalidAddress, match="expected 20"):
+            Address.from_string(encode_cashaddress("bitcoincash", to_5bit(0, [])))
+
+    def test_from_string_non_zero_padding(self):
+        data = to_5bit(0, [1] * 20)
+        assert Address.from_string(encode_cashaddress("bitcoincash", data)).payload == (
+            [1] * 20
+        )
+        # 21 bytes fill 34 groups of 5 bits, the last 2 bits are padding
+        data[-1] |= 0b00001
+        with pytest.raises(InvalidAddress, match="padding"):
+            Address.from_string(encode_cashaddress("bitcoincash", data))
+
+    def test_from_string_extra_character(self):
+        data = to_5bit(0, [1] * 20) + [0]
+        with pytest.raises(InvalidAddress, match="padding"):
+            Address.from_string(encode_cashaddress("bitcoincash", data))
+
+    @pytest.mark.parametrize("char", ["b", "i", "o", "1", " ", "!"])
+    def test_from_string_invalid_character_in_checksum(self, char):
+        # the checksum is valid when the invalid character decodes to -1
+        address = f"bitcoincash:qqrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqc{char}27385f5"
+        with pytest.raises(InvalidAddress, match="contains invalid characters"):
+            Address.from_string(address)
+
+    def test_from_string_invalid_character_in_payload(self):
+        address = "bitcoincash:qqrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqbb27385f5"
+        with pytest.raises(InvalidAddress, match="contains invalid characters"):
+            Address.from_string(address)
 
     def test_address_mainnet(self):
         assert Address(payload=list(PUBKEY_HASH), version="P2PKH").payload == list(

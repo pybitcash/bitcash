@@ -46,6 +46,10 @@ Unreleased (see `master <https://github.com/ofek/bitcash>`_)
   ``BitcoinDotComAPI``) now accept a ``network`` parameter at construction
   and expose it as ``self.network``.
 
+- ``Address.from_string`` rejects cash addresses whose payload length does
+  not match the version byte or whose padding bits are not zero, and raises
+  ``InvalidAddress`` instead of ``KeyError`` on an unknown prefix.
+
 0.5.2 (2018-05-16)
 ------------------
 
