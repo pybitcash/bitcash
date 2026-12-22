@@ -536,6 +536,10 @@ class TestFulcrumProtolAPI:
             self.api.send_rpc("")
         with pytest.raises(TypeError, match="params must be a list or None"):
             self.api.send_rpc("blockchain.address.get_balance", BITCOIN_CASHADDRESS_CATKN)  # type: ignore[arg-type]
+        calls.clear()
+        with pytest.raises(ValueError, match="cannot send subscription method"):
+            self.api.send_rpc("blockchain.headers.subscribe")
+        assert calls == []
 
         # Reconnect closes stale socket and clears self.sock if reconnect handshake fails
         sockets = []

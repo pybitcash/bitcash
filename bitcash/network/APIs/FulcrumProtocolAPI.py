@@ -241,6 +241,7 @@ class FulcrumProtocolAPI(BaseAPI):
         Automatically connects on first use and reconnects once on EOF (``ConnectTimeout``).
 
         :param method: Electrum JSON-RPC method name (e.g. ``"blockchain.headers.get_tip"``).
+            Subscription methods (``*.subscribe``) are rejected.
         :param params: Optional positional RPC parameter list.
         :returns: The parsed JSON-RPC ``result`` value.
         """
@@ -248,6 +249,13 @@ class FulcrumProtocolAPI(BaseAPI):
             raise TypeError(f"method must be a str, got {type(method).__name__}")
         if not method:
             raise ValueError("method cannot be empty")
+        if method.endswith(".subscribe"):
+            # The server pushes notifications for a subscription on the same
+            # socket, which would be read as the replies of later requests.
+            raise ValueError(
+                f"send_rpc cannot send subscription method {method!r}: "
+                f"notifications would desync the shared socket"
+            )
         if params is not None and not isinstance(params, list):
             raise TypeError(
                 f"params must be a list or None, got {type(params).__name__}"
