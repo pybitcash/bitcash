@@ -111,17 +111,22 @@ def send_json_rpc_payload(
     method: str,
     params: list[Any],
     *args,
+    request_id: Union[int, str] = "bitcash",
     **kwargs,
 ) -> Any:
     """
     Function to send a json rpc 2.0 payload over a given socket instance, and return the
     parsed result.
     """
+    if isinstance(request_id, bool) or not isinstance(request_id, (int, str)):
+        raise TypeError(
+            f"request_id must be an int or str, got {type(request_id).__name__}"
+        )
     payload = {
         "method": method,
         "params": params,
         "jsonrpc": "2.0",
-        "id": "bitcash",
+        "id": request_id,
     }
     payload_bytes = json.dumps(payload).encode() + b"\n"
     sock.sendall(payload_bytes)  # will raise ssl.SSLZeroReturnError if SSL closes
@@ -139,13 +144,24 @@ def send_json_rpc_payload(
                 f"Response is larger than {MAX_RESPONSE_SIZE} bytes"
             )
     return_json = json.loads(data.decode(), parse_float=Decimal)
-    if return_json["jsonrpc"] != "2.0" or return_json["id"] != "bitcash":
+    resp_id = return_json.get("id") if isinstance(return_json, dict) else None
+    if (
+        not isinstance(return_json, dict)
+        or return_json.get("jsonrpc") != "2.0"
+        or type(resp_id) is not type(request_id)
+        or resp_id != request_id
+    ):
         raise ContentDecodingError(
             f"Returned json {return_json} is not valid json rpc 2.0"
         )
 
     if "error" in return_json:
         raise InvalidEndpointResponse(f"Error in returned json: {return_json['error']}")
+
+    if "result" not in return_json:
+        raise ContentDecodingError(
+            f"Returned json {return_json} is missing required 'result' field"
+        )
 
     return return_json["result"]
 
@@ -199,6 +215,12 @@ class FulcrumProtocolAPI(BaseAPI):
         self.network = network
         self.sock: Union[None, socket.socket, ssl.SSLSocket] = None
         self._sock_lock = threading.Lock()
+        self._rpc_id = 0
+
+    def _next_rpc_id(self) -> int:
+        # Caller must hold self._sock_lock
+        self._rpc_id += 1
+        return self._rpc_id
 
     def _close_sock_locked(self) -> None:
         # Caller must hold self._sock_lock
@@ -233,7 +255,12 @@ class FulcrumProtocolAPI(BaseAPI):
         self.disconnect()
 
     def send_rpc(
-        self, method: str, params: Optional[list[Any]] = None, *args, **kwargs
+        self,
+        method: str,
+        params: Optional[list[Any]] = None,
+        *args,
+        request_id: Optional[Union[int, str]] = None,
+        **kwargs,
     ) -> Any:
         """Send an Electrum JSON-RPC 2.0 request over the managed TLS socket.
 
@@ -243,6 +270,8 @@ class FulcrumProtocolAPI(BaseAPI):
         :param method: Electrum JSON-RPC method name (e.g. ``"blockchain.headers.get_tip"``).
             Subscription methods (``*.subscribe``) are rejected.
         :param params: Optional positional RPC parameter list.
+        :param request_id: Optional explicit JSON-RPC ``id`` (``int`` or ``str``). When
+            omitted (``None``), a per-client monotonically increasing integer ID is used.
         :returns: The parsed JSON-RPC ``result`` value.
         """
         if not isinstance(method, str):
@@ -260,24 +289,45 @@ class FulcrumProtocolAPI(BaseAPI):
             raise TypeError(
                 f"params must be a list or None, got {type(params).__name__}"
             )
+        if request_id is not None and (
+            isinstance(request_id, bool) or not isinstance(request_id, (int, str))
+        ):
+            raise TypeError(
+                f"request_id must be an int, str, or None, got {type(request_id).__name__}"
+            )
         rpc_params = [] if params is None else params
         with self._sock_lock:
             if self.sock is None:
                 self.sock = handshake(self.hostname, self.port, self.timeout)
+            req_id = self._next_rpc_id() if request_id is None else request_id
             try:
+                return send_json_rpc_payload(
+                    self.sock,
+                    method,
+                    rpc_params,
+                    *args,
+                    request_id=req_id,
+                    **kwargs,
+                )
+            except ConnectTimeout:
+                self._close_sock_locked()
+                self.sock = handshake(self.hostname, self.port, self.timeout)
+                retry_req_id = self._next_rpc_id() if request_id is None else request_id
                 try:
                     return send_json_rpc_payload(
-                        self.sock, method, rpc_params, *args, **kwargs
+                        self.sock,
+                        method,
+                        rpc_params,
+                        *args,
+                        request_id=retry_req_id,
+                        **kwargs,
                     )
-                except ConnectTimeout:
+                except (ConnectTimeout, OSError, ContentDecodingError, ValueError):
                     self._close_sock_locked()
-                    self.sock = handshake(self.hostname, self.port, self.timeout)
-                    return send_json_rpc_payload(
-                        self.sock, method, rpc_params, *args, **kwargs
-                    )
-            except ContentDecodingError:
-                # Oversized or invalid response: the stream is out of sync, so
-                # the connection cannot be reused.
+                    raise
+            except (OSError, ContentDecodingError, ValueError):
+                # Transport, framing, or decode error: the stream may be out of
+                # sync or broken, so the connection cannot be reused.
                 self._close_sock_locked()
                 raise
 
