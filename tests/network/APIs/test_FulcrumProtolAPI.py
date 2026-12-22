@@ -445,6 +445,177 @@ class TestFulcrumProtolAPI:
             [BITCOIN_CASHADDRESS_CATKN, "include_tokens"],
         )
 
+    def test_get_unspent_by_scripthash(self):
+        from bitcash.crypto import sha256
+
+        script_hex = "51AA"
+        scripthash = sha256(bytes.fromhex(script_hex))[::-1].hex().upper()
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            if method == "blockchain.scripthash.listunspent":
+                return [
+                    {
+                        "height": 825636,
+                        "token_data": {
+                            "amount": "10000",
+                            "category": "357dc834af514958b5cb9d5407c26af12e81f442599fbfb99f108563cea126f0",
+                            "nft": {"capability": "mutable", "commitment": "cafe"},
+                        },
+                        "tx_hash": "bfd2f488f33a77fced7ea4d0bc694ab64fadb0e0f66bf101438b3eb88b2411c3",
+                        "tx_pos": 0,
+                        "value": 1000,
+                    },
+                    {
+                        "height": 0,
+                        "tx_hash": "bfd2f488f33a77fced7ea4d0bc694ab64fadb0e0f66bf101438b3eb88b2411c3",
+                        "tx_pos": 1,
+                        "value": 2000,
+                    },
+                    {
+                        "height": -1,
+                        "token_data": None,
+                        "tx_hash": "bfd2f488f33a77fced7ea4d0bc694ab64fadb0e0f66bf101438b3eb88b2411c3",
+                        "tx_pos": 2,
+                        "value": 3000,
+                    },
+                ]
+            if method == "blockchain.headers.get_tip":
+                return {"height": 845080}
+            raise AssertionError(f"Unexpected method: {method}")
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        unspents = self.api.get_unspent_by_scripthash(scripthash, script=script_hex)
+        assert calls[0] == (
+            "blockchain.scripthash.listunspent",
+            [scripthash.lower(), "include_tokens"],
+        )
+        assert unspents == [
+            Unspent(
+                amount=1000,
+                confirmations=19445,
+                script="51aa",
+                txid="bfd2f488f33a77fced7ea4d0bc694ab64fadb0e0f66bf101438b3eb88b2411c3",
+                txindex=0,
+                category_id="357dc834af514958b5cb9d5407c26af12e81f442599fbfb99f108563cea126f0",
+                nft_capability="mutable",
+                nft_commitment=b"\xca\xfe",
+                token_amount=10000,
+            ),
+            Unspent(
+                amount=2000,
+                confirmations=0,
+                script="51aa",
+                txid="bfd2f488f33a77fced7ea4d0bc694ab64fadb0e0f66bf101438b3eb88b2411c3",
+                txindex=1,
+            ),
+            Unspent(
+                amount=3000,
+                confirmations=0,
+                script="51aa",
+                txid="bfd2f488f33a77fced7ea4d0bc694ab64fadb0e0f66bf101438b3eb88b2411c3",
+                txindex=2,
+            ),
+        ]
+
+        # Read-only query omitting script leaves Unspent.script empty
+        unspents_no_script = self.api.get_unspent_by_scripthash(scripthash)
+        assert [u.script for u in unspents_no_script] == ["", "", ""]
+
+        # Empty result returns [] without calling get_blockheight
+        empty_calls = []
+
+        def fake_send_empty(sock, method, params, *args, **kwargs):
+            empty_calls.append((method, params))
+            return []
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send_empty)
+        assert self.api.get_unspent_by_scripthash(scripthash) == []
+        assert empty_calls == [
+            (
+                "blockchain.scripthash.listunspent",
+                [scripthash.lower(), "include_tokens"],
+            )
+        ]
+
+        # Invalid scripthash, invalid script, or mismatched script/scripthash rejected
+        with pytest.raises(TypeError, match="scripthash"):
+            self.api.get_unspent_by_scripthash(123)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="scripthash"):
+            self.api.get_unspent_by_scripthash("not-hex")
+        with pytest.raises(ValueError, match="scripthash"):
+            self.api.get_unspent_by_scripthash("ab" * 31)
+        with pytest.raises(TypeError, match="script"):
+            self.api.get_unspent_by_scripthash(scripthash, script=123)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="script"):
+            self.api.get_unspent_by_scripthash(scripthash, script="abc")
+        with pytest.raises(ValueError, match="does not match scripthash"):
+            self.api.get_unspent_by_scripthash("ab" * 32, script=script_hex)
+
+    def test_get_unspent_for_locking_bytecode(self):
+        from bitcash.crypto import sha256
+
+        # Arbitrary P2S locking bytecode (OP_1 OP_ADD OP_2 OP_EQUAL)
+        p2s_script = bytes.fromhex("51935287")
+        expected_scripthash = sha256(p2s_script)[::-1].hex()
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            if method == "blockchain.scripthash.listunspent":
+                return [
+                    {
+                        "height": 845080,
+                        "tx_hash": "11" * 32,
+                        "tx_pos": 2,
+                        "value": 5000,
+                    }
+                ]
+            if method == "blockchain.headers.get_tip":
+                return {"height": 845080}
+            raise AssertionError(f"Unexpected method: {method}")
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+
+        # Accepts raw bytes
+        res_bytes = self.api.get_unspent_for_locking_bytecode(p2s_script)
+        assert calls[0] == (
+            "blockchain.scripthash.listunspent",
+            [expected_scripthash, "include_tokens"],
+        )
+        assert res_bytes == [
+            Unspent(
+                amount=5000,
+                confirmations=1,
+                script="51935287",
+                txid="11" * 32,
+                txindex=2,
+            )
+        ]
+
+        # Accepts bytearray and uppercase hex string, normalizing script to lowercase
+        assert (
+            self.api.get_unspent_for_locking_bytecode(bytearray(p2s_script))
+            == res_bytes
+        )
+        res_hex = self.api.get_unspent_for_locking_bytecode("51935287".upper())
+        assert res_hex == res_bytes
+
+        # Rejects empty, invalid hex, whitespace/newline hex, or wrong types
+        with pytest.raises(ValueError, match="empty"):
+            self.api.get_unspent_for_locking_bytecode(b"")
+        with pytest.raises(ValueError, match="empty"):
+            self.api.get_unspent_for_locking_bytecode("")
+        with pytest.raises(ValueError, match="even-length hex"):
+            self.api.get_unspent_for_locking_bytecode("519")
+        with pytest.raises(ValueError, match="even-length hex"):
+            self.api.get_unspent_for_locking_bytecode("51 93")
+        with pytest.raises(ValueError, match="even-length hex"):
+            self.api.get_unspent_for_locking_bytecode("51\n")
+        with pytest.raises(TypeError, match="bytes, bytearray, or hex str"):
+            self.api.get_unspent_for_locking_bytecode(12345)  # type: ignore[arg-type]
+
     def test_get_raw_transaction(self):
         calls = []
 
