@@ -233,16 +233,24 @@ class FulcrumProtocolAPI(BaseAPI):
         self.disconnect()
 
     def send_rpc(
-        self, method: str, params: Optional[list[Any]] = None, *args, **kwargs
+        self,
+        method: str,
+        params: Optional[list[Any]] = None,
+        *args,
+        retry: bool = True,
+        **kwargs,
     ) -> Any:
         """Send an Electrum JSON-RPC 2.0 request over the managed TLS socket.
 
         Thread-safe: acquires the internal socket lock so send and receive are atomic.
-        Automatically connects on first use and reconnects once on EOF (``ConnectTimeout``).
+        Automatically connects on first use and, when ``retry`` is ``True`` (the
+        default), reconnects once on EOF (``ConnectTimeout``).
 
         :param method: Electrum JSON-RPC method name (e.g. ``"blockchain.headers.get_tip"``).
             Subscription methods (``*.subscribe``) are rejected.
         :param params: Optional positional RPC parameter list.
+        :param retry: Whether to reconnect and retry once on ``ConnectTimeout`` (EOF).
+            Set to ``False`` for non-idempotent methods such as transaction broadcasts.
         :returns: The parsed JSON-RPC ``result`` value.
         """
         if not isinstance(method, str):
@@ -260,6 +268,8 @@ class FulcrumProtocolAPI(BaseAPI):
             raise TypeError(
                 f"params must be a list or None, got {type(params).__name__}"
             )
+        if not isinstance(retry, bool):
+            raise TypeError(f"retry must be a bool, got {type(retry).__name__}")
         rpc_params = [] if params is None else params
         with self._sock_lock:
             if self.sock is None:
@@ -271,19 +281,27 @@ class FulcrumProtocolAPI(BaseAPI):
                     )
                 except ConnectTimeout:
                     self._close_sock_locked()
+                    if not retry:
+                        raise
                     self.sock = handshake(self.hostname, self.port, self.timeout)
-                    return send_json_rpc_payload(
-                        self.sock, method, rpc_params, *args, **kwargs
-                    )
+                    try:
+                        return send_json_rpc_payload(
+                            self.sock, method, rpc_params, *args, **kwargs
+                        )
+                    except ConnectTimeout:
+                        self._close_sock_locked()
+                        raise
             except ContentDecodingError:
                 # Oversized or invalid response: the stream is out of sync, so
                 # the connection cannot be reused.
                 self._close_sock_locked()
                 raise
 
-    def _send_rpc(self, method: str, params: list[Any], *args, **kwargs) -> Any:
+    def _send_rpc(
+        self, method: str, params: list[Any], *args, retry: bool = True, **kwargs
+    ) -> Any:
         """Send JSON-RPC with lock - ensures send+receive is atomic."""
-        return self.send_rpc(method, params, *args, **kwargs)
+        return self.send_rpc(method, params, *args, retry=retry, **kwargs)
 
     @classmethod
     def get_default_endpoints(cls, network: NetworkStr) -> list[str]:
@@ -487,8 +505,14 @@ class FulcrumProtocolAPI(BaseAPI):
             "FulcrumProtocolAPI does not support querying addresses by token category"
         )
 
-    def broadcast_tx(self, tx_hex: str, *args, **kwargs) -> bool:  # pragma: no cover
-        self._send_rpc("blockchain.transaction.broadcast", [tx_hex], *args, **kwargs)
+    def broadcast_tx(self, tx_hex: str, *args, **kwargs) -> bool:
+        self._send_rpc(
+            "blockchain.transaction.broadcast",
+            [tx_hex],
+            *args,
+            retry=False,
+            **kwargs,
+        )
         return True
 
     def subscribe_address(

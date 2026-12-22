@@ -562,6 +562,110 @@ class TestFulcrumProtolAPI:
         assert api.sock is None
         sockets[0].close.assert_called_once()
 
+    def test_broadcast_tx_does_not_retry_on_connect_timeout(self):
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((sock, method, params))
+            if method == "blockchain.transaction.broadcast":
+                raise ConnectTimeout("TLS/SSL connection has been closed (EOF)")
+            return {"height": 900_000}
+
+        self.monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        with pytest.raises(ConnectTimeout):
+            api.broadcast_tx("02000000")
+
+        # Must not reconnect or replay the broadcast
+        assert len(calls) == 1
+        assert calls[0][1] == "blockchain.transaction.broadcast"
+        assert len(sockets) == 1
+        sockets[0].close.assert_called_once()
+        assert api.sock is None
+
+        # Subsequent calls reconnect cleanly on a fresh socket
+        assert api.get_blockheight() == 900_000
+        assert len(sockets) == 2
+        assert api.sock is sockets[1]
+
+        # Normal broadcast returns True
+        self.monkeypatch.setattr(
+            _fapi, "send_json_rpc_payload", lambda *args, **kwargs: "txid123"
+        )
+        assert api.broadcast_tx("02000000") is True
+
+    def test_read_rpc_retries_once_on_connect_timeout_and_cleans_up_on_double_eof(self):
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        attempts = [0]
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            attempts[0] += 1
+            if attempts[0] == 1:
+                raise ConnectTimeout("EOF")
+            return {"height": 900_000}
+
+        self.monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        assert api.get_blockheight() == 900_000
+        assert attempts[0] == 2
+        assert len(sockets) == 2
+        sockets[0].close.assert_called_once()
+        assert api.sock is sockets[1]
+
+        # If the retry also hits ConnectTimeout, close the retry socket too
+        def always_eof(sock, method, params, *args, **kwargs):
+            raise ConnectTimeout("EOF")
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", always_eof)
+        with pytest.raises(ConnectTimeout):
+            api.get_blockheight()
+        assert len(sockets) == 3
+        sockets[1].close.assert_called_once()
+        sockets[2].close.assert_called_once()
+        assert api.sock is None
+
+    def test_send_rpc_retry_false_disables_reconnect(self):
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        def eof_send(sock, method, params, *args, **kwargs):
+            raise ConnectTimeout("EOF")
+
+        self.monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", eof_send)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        with pytest.raises(ConnectTimeout):
+            api.send_rpc("server.ping", retry=False)
+        assert len(sockets) == 1
+        sockets[0].close.assert_called_once()
+        assert api.sock is None
+
+        for bad_retry in (1, 0, "false", None):
+            with pytest.raises(TypeError, match="retry must be a bool"):
+                api.send_rpc("server.ping", retry=bad_retry)  # type: ignore[arg-type]
+
 
 class TestSubscriptionHandle:
     def test_unsubscribe_calls_stop_callback(self):
