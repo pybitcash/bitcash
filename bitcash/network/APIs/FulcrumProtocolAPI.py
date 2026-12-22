@@ -25,9 +25,30 @@ from bitcash.types import Network, NetworkStr, NFTCapability
 context = ssl.create_default_context()
 FULCRUM_PROTOCOL = "1.5.0"
 DEFAULT_SOCKET_TIMEOUT = 5.0
+# Upper bound on a single buffered response, so a server cannot exhaust memory
+MAX_RESPONSE_SIZE = 128 * 1024 * 1024
+# Subscription messages only carry an address and a status hash (~200 bytes),
+# so they get a much smaller bound
+MAX_SUBSCRIPTION_MESSAGE_SIZE = 64 * 1024
 
 BCH_TO_SAT_MULTIPLIER = 100000000
 # TODO: Refactor constant above into a 'constants.py' file
+
+
+def _parse_protocol_version(version: str) -> tuple[int, int, int]:
+    """Parse an Electrum protocol version string like '1.5' or '1.5.0' into a 3-tuple."""
+    parts = version.split(".")
+    if not (2 <= len(parts) <= 3) or not all(
+        p.isascii() and p.isdigit() for p in parts
+    ):
+        raise InvalidEndpointResponse(f"Invalid Electrum protocol version: {version!r}")
+    nums = [int(p) for p in parts]
+    if len(nums) == 2:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+MIN_FULCRUM_PROTOCOL_VERSION = _parse_protocol_version(FULCRUM_PROTOCOL)
 
 
 def handshake(
@@ -41,15 +62,46 @@ def handshake(
     try:
         ssock = context.wrap_socket(sock, server_hostname=hostname)
     except ssl.SSLError as e:
-        sock.close()
+        try:
+            sock.close()
+        except OSError:
+            pass
         raise TLSHandshakeError(
             f"TLS handshake with {hostname}:{port} failed: {e}"
         ) from e
-    ssock.settimeout(timeout)
+    except Exception:
+        try:
+            sock.close()
+        except OSError:
+            pass
+        raise
 
-    # send a server.version to establish protocol
-    _ = send_json_rpc_payload(ssock, "server.version", ["Bitcash", FULCRUM_PROTOCOL])
-    # if no errors, then handshake complete
+    # send a server.version to establish protocol and verify >= FULCRUM_PROTOCOL
+    try:
+        ssock.settimeout(timeout)
+        version_result = send_json_rpc_payload(
+            ssock, "server.version", ["Bitcash", FULCRUM_PROTOCOL]
+        )
+        if (
+            not isinstance(version_result, (list, tuple))
+            or len(version_result) < 2
+            or not isinstance(version_result[1], str)
+        ):
+            raise InvalidEndpointResponse(
+                f"Malformed server.version response from {hostname}:{port}: {version_result!r}"
+            )
+        negotiated = _parse_protocol_version(version_result[1])
+        if negotiated < MIN_FULCRUM_PROTOCOL_VERSION:
+            raise InvalidEndpointResponse(
+                f"Server {hostname}:{port} negotiated unsupported Electrum protocol "
+                f"{version_result[1]!r} (minimum required: {FULCRUM_PROTOCOL})"
+            )
+    except Exception:
+        try:
+            ssock.close()
+        except OSError:
+            pass
+        raise
 
     return ssock
 
@@ -73,15 +125,19 @@ def send_json_rpc_payload(
     }
     payload_bytes = json.dumps(payload).encode() + b"\n"
     sock.sendall(payload_bytes)  # will raise ssl.SSLZeroReturnError if SSL closes
-    data = b""
-    while True:
-        data += sock.recv(4096)
-        # if sock timed out and data is b""
-        # or the message completed and has endline char
-        if not data or data.endswith(b"\n"):
-            break
-    if data == b"":
-        raise ConnectTimeout("TLS/SSL connection has been closed (EOF)")
+    # bytearray, as appending to bytes copies the whole buffer on every chunk
+    data = bytearray()
+    # the message is complete once it has the endline char
+    while not data.endswith(b"\n"):
+        chunk = sock.recv(4096)
+        if not chunk:
+            # the server closed the connection, possibly mid-message
+            raise ConnectTimeout("TLS/SSL connection has been closed (EOF)")
+        data += chunk
+        if len(data) > MAX_RESPONSE_SIZE:
+            raise ContentDecodingError(
+                f"Response is larger than {MAX_RESPONSE_SIZE} bytes"
+            )
     return_json = json.loads(data.decode(), parse_float=Decimal)
     if return_json["jsonrpc"] != "2.0" or return_json["id"] != "bitcash":
         raise ContentDecodingError(
@@ -201,15 +257,21 @@ class FulcrumProtocolAPI(BaseAPI):
             if self.sock is None:
                 self.sock = handshake(self.hostname, self.port, self.timeout)
             try:
-                return send_json_rpc_payload(
-                    self.sock, method, rpc_params, *args, **kwargs
-                )
-            except ConnectTimeout:
+                try:
+                    return send_json_rpc_payload(
+                        self.sock, method, rpc_params, *args, **kwargs
+                    )
+                except ConnectTimeout:
+                    self._close_sock_locked()
+                    self.sock = handshake(self.hostname, self.port, self.timeout)
+                    return send_json_rpc_payload(
+                        self.sock, method, rpc_params, *args, **kwargs
+                    )
+            except ContentDecodingError:
+                # Oversized or invalid response: the stream is out of sync, so
+                # the connection cannot be reused.
                 self._close_sock_locked()
-                self.sock = handshake(self.hostname, self.port, self.timeout)
-                return send_json_rpc_payload(
-                    self.sock, method, rpc_params, *args, **kwargs
-                )
+                raise
 
     def _send_rpc(self, method: str, params: list[Any], *args, **kwargs) -> Any:
         """Send JSON-RPC with lock - ensures send+receive is atomic."""
@@ -334,7 +396,10 @@ class FulcrumProtocolAPI(BaseAPI):
 
     def get_unspent(self, address: str, *args, **kwargs) -> list[Unspent]:
         result = self._send_rpc(
-            "blockchain.address.listunspent", [address], *args, **kwargs
+            "blockchain.address.listunspent",
+            [address, "include_tokens"],
+            *args,
+            **kwargs,
         )
         blockheight = self.get_blockheight()
         unspents = []
@@ -446,7 +511,10 @@ class FulcrumProtocolAPI(BaseAPI):
                 sub_sock.sendall(json.dumps(payload).encode() + b"\n")
                 buffer = b""
                 while not stop_event.is_set():
-                    buffer += sub_sock.recv(4096)
+                    chunk = sub_sock.recv(4096)
+                    if not chunk:
+                        raise ConnectionError("Connection closed by the server")
+                    buffer += chunk
                     while b"\n" in buffer:
                         line, buffer = buffer.split(b"\n", 1)
                         if not line:
@@ -463,6 +531,12 @@ class FulcrumProtocolAPI(BaseAPI):
                                 else msg.get("result")
                             )
                             callback(address, status)
+                    # what is left is a single, still incomplete, message
+                    if len(buffer) > MAX_SUBSCRIPTION_MESSAGE_SIZE:
+                        raise ValueError(
+                            "Message is larger than "
+                            f"{MAX_SUBSCRIPTION_MESSAGE_SIZE} bytes"
+                        )
             except (OSError, ValueError) as e:
                 if not stop_event.is_set():
                     callback(address, f"error: {str(e)}")

@@ -5,9 +5,9 @@ from decimal import Decimal
 from unittest.mock import MagicMock
 
 import pytest
-from requests.exceptions import ConnectTimeout
+from requests.exceptions import ConnectTimeout, ContentDecodingError
 
-from bitcash.exceptions import TLSHandshakeError
+from bitcash.exceptions import InvalidEndpointResponse, TLSHandshakeError
 from bitcash.network.APIs import FulcrumProtocolAPI as _fapi
 from bitcash.network.APIs import SubscriptionHandle
 from bitcash.network.APIs.FulcrumProtocolAPI import FulcrumProtocolAPI
@@ -427,6 +427,24 @@ class TestFulcrumProtolAPI:
         unspents = self.api.get_unspent(BITCOIN_CASHADDRESS_CATKN)
         assert unspents == []
 
+    def test_get_unspent_passes_include_tokens(self):
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            if method == "blockchain.address.listunspent":
+                return []
+            if method == "blockchain.headers.get_tip":
+                return {"height": 845080}
+            raise AssertionError(f"Unexpected method: {method}")
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        assert self.api.get_unspent(BITCOIN_CASHADDRESS_CATKN) == []
+        assert calls[0] == (
+            "blockchain.address.listunspent",
+            [BITCOIN_CASHADDRESS_CATKN, "include_tokens"],
+        )
+
     def test_get_raw_transaction(self):
         calls = []
 
@@ -698,6 +716,148 @@ class TestFulcrumSubscription:
         # Should have received "unsubscribed" notification
         assert any(status == "unsubscribed" for _, status in received)
 
+    def test_subscribe_address_reports_closed_connection(self):
+        """A server closing the connection ends the listener with an error."""
+        mock_socket = MagicMock()
+        initial_response = b'{"jsonrpc":"2.0","id":"bitcash-sub","result":"hash1"}\n'
+        mock_socket.recv.side_effect = [initial_response, b""]
+
+        self.monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: mock_socket)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        received = []
+
+        def callback(address, status):
+            received.append((address, status))
+
+        api.subscribe_address(BITCOIN_CASHADDRESS_CATKN, callback)
+        time.sleep(0.1)
+
+        assert received == [
+            (BITCOIN_CASHADDRESS_CATKN, "hash1"),
+            (BITCOIN_CASHADDRESS_CATKN, "error: Connection closed by the server"),
+        ]
+        assert mock_socket.recv.call_count == 2
+        mock_socket.close.assert_called_once()
+
+    def test_subscribe_address_rejects_oversized_message(self):
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = b"x" * 8
+
+        self.monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: mock_socket)
+        self.monkeypatch.setattr(_fapi, "MAX_SUBSCRIPTION_MESSAGE_SIZE", 20)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        received = []
+
+        def callback(address, status):
+            received.append((address, status))
+
+        api.subscribe_address(BITCOIN_CASHADDRESS_CATKN, callback)
+        time.sleep(0.1)
+
+        assert received == [
+            (BITCOIN_CASHADDRESS_CATKN, "error: Message is larger than 20 bytes")
+        ]
+        assert mock_socket.recv.call_count == 3
+        mock_socket.close.assert_called_once()
+
+    def test_subscribe_address_size_limit_is_per_message(self):
+        """Several small messages in one chunk may add up to more than the limit."""
+        mock_socket = MagicMock()
+        notification = (
+            b'{"jsonrpc":"2.0","method":"blockchain.address.subscribe",'
+            b'"params":["addr","%s"]}\n'
+        )
+        burst = b"".join(notification % status for status in (b"h1", b"h2", b"h3"))
+        mock_socket.recv.side_effect = [burst, b""]
+
+        self.monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: mock_socket)
+        self.monkeypatch.setattr(_fapi, "MAX_SUBSCRIPTION_MESSAGE_SIZE", 100)
+        assert len(burst) > 100
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        received = []
+
+        def callback(address, status):
+            received.append((address, status))
+
+        api.subscribe_address(BITCOIN_CASHADDRESS_CATKN, callback)
+        time.sleep(0.1)
+
+        assert received == [
+            (BITCOIN_CASHADDRESS_CATKN, "h1"),
+            (BITCOIN_CASHADDRESS_CATKN, "h2"),
+            (BITCOIN_CASHADDRESS_CATKN, "h3"),
+            (BITCOIN_CASHADDRESS_CATKN, "error: Connection closed by the server"),
+        ]
+
+
+class TestSendJsonRpcPayload:
+    RESPONSE = b'{"jsonrpc":"2.0","id":"bitcash","result":{"height":800000}}\n'
+
+    def test_response_split_across_chunks(self):
+        mock_socket = MagicMock()
+        mock_socket.recv.side_effect = [self.RESPONSE[:10], self.RESPONSE[10:]]
+
+        result = _fapi.send_json_rpc_payload(mock_socket, "method", [])
+
+        assert result == {"height": 800000}
+
+    def test_eof_without_data_raises(self):
+        mock_socket = MagicMock()
+        mock_socket.recv.side_effect = [b""]
+
+        with pytest.raises(ConnectTimeout):
+            _fapi.send_json_rpc_payload(mock_socket, "method", [])
+
+    def test_eof_after_partial_line_raises(self):
+        # The server closes the connection mid-message: recv() keeps
+        # returning b"" and the read must stop instead of spinning forever.
+        mock_socket = MagicMock()
+        mock_socket.recv.side_effect = [self.RESPONSE[:10], b""]
+
+        with pytest.raises(ConnectTimeout):
+            _fapi.send_json_rpc_payload(mock_socket, "method", [])
+
+        assert mock_socket.recv.call_count == 2
+
+    def test_oversized_response_raises(self, monkeypatch):
+        monkeypatch.setattr(_fapi, "MAX_RESPONSE_SIZE", 20)
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = b"x" * 8
+
+        with pytest.raises(ContentDecodingError):
+            _fapi.send_json_rpc_payload(mock_socket, "method", [])
+
+        assert mock_socket.recv.call_count == 3
+
+    def test_eof_after_partial_line_reconnects_and_retries(self, monkeypatch):
+        closed_socket, new_socket = MagicMock(), MagicMock()
+        closed_socket.recv.side_effect = [self.RESPONSE[:10], b""]
+        new_socket.recv.side_effect = [self.RESPONSE]
+        sockets = [closed_socket, new_socket]
+        monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: sockets.pop(0))
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+
+        assert api.get_blockheight() == 800000
+        assert api.sock is new_socket
+
+    def test_oversized_response_drops_the_connection(self, monkeypatch):
+        monkeypatch.setattr(_fapi, "MAX_RESPONSE_SIZE", 20)
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = b"x" * 8
+        monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: mock_socket)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+
+        with pytest.raises(ContentDecodingError):
+            api.get_blockheight()
+
+        mock_socket.close.assert_called_once()
+        assert api.sock is None
+
 
 def _plaintext_server(reply: bytes):
     """Local TCP server that records received bytes and answers every connection."""
@@ -750,3 +910,82 @@ class TestFulcrumTLS:
 
     def test_tls_error_is_a_failover_error(self):
         assert issubclass(TLSHandshakeError, NetworkAPI.IGNORED_ERRORS)
+
+
+class TestFulcrumHandshakeVersion:
+    def _mock_tls(self, monkeypatch):
+        raw_sock = MagicMock()
+        tls_sock = MagicMock()
+        monkeypatch.setattr(
+            socket, "create_connection", lambda addr, timeout=None: raw_sock
+        )
+        monkeypatch.setattr(
+            _fapi.context, "wrap_socket", lambda s, server_hostname=None: tls_sock
+        )
+        return raw_sock, tls_sock
+
+    @pytest.mark.parametrize(
+        "version", ["1.5", "1.5.0", "1.5.1", "1.6.0", "1.10", "1.10.0", "2.0"]
+    )
+    def test_handshake_accepts_supported_protocol_versions(self, monkeypatch, version):
+        _, tls_sock = self._mock_tls(monkeypatch)
+        calls = []
+
+        def fake_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            return ["Fulcrum 1.11.0", version]
+
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        result_sock = _fapi.handshake("example.com", 50002, timeout=2.0)
+        assert result_sock is tls_sock
+        assert calls == [("server.version", ["Bitcash", _fapi.FULCRUM_PROTOCOL])]
+        tls_sock.close.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            ["ElectrumX", "1.4"],
+            ["ElectrumX", "1.4.2"],
+            ["ElectrumX", "1.4.9"],
+            ["ElectrumX", "0.9.0"],
+            ["Fulcrum"],
+            ["Fulcrum", ""],
+            ["Fulcrum", "1."],
+            ["Fulcrum", ".5"],
+            ["Fulcrum", "1..5"],
+            ["Fulcrum", "1.5 "],
+            ["Fulcrum", "1.²"],
+            ["Fulcrum", "١.٥"],
+            ["Fulcrum", "not-a-version"],
+            ["Fulcrum", "1.5.0.1"],
+            ["Fulcrum", 1.5],
+            "1.5.0",
+            None,
+        ],
+    )
+    def test_handshake_rejects_old_or_malformed_version_and_closes_socket(
+        self, monkeypatch, response
+    ):
+        _, tls_sock = self._mock_tls(monkeypatch)
+        monkeypatch.setattr(
+            _fapi,
+            "send_json_rpc_payload",
+            lambda sock, method, params, *args, **kwargs: response,
+        )
+        with pytest.raises(InvalidEndpointResponse):
+            _fapi.handshake("example.com", 50002, timeout=2.0)
+        tls_sock.close.assert_called_once()
+
+    def test_handshake_closes_socket_when_rpc_raises_and_ignores_close_error(
+        self, monkeypatch
+    ):
+        _, tls_sock = self._mock_tls(monkeypatch)
+        tls_sock.close.side_effect = OSError("close failed")
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("rpc failed")
+
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", boom)
+        with pytest.raises(RuntimeError, match="rpc failed"):
+            _fapi.handshake("example.com", 50002, timeout=2.0)
+        tls_sock.close.assert_called_once()

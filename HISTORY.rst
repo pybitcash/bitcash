@@ -39,9 +39,16 @@ Unreleased (see `master <https://github.com/ofek/bitcash>`_)
   with optional filters for NFT capability, NFT commitment, and fungible
   token presence. Supported by ChaingraphAPI only.
 
+- ``wif_to_bytes`` and ``wif_checksum_check`` reject WIFs that do not decode
+  to a 32-byte private key, optionally followed by the compression flag.
+
 - All API endpoint classes (``ChaingraphAPI``, ``FulcrumProtocolAPI``,
   ``BitcoinDotComAPI``) now accept a ``network`` parameter at construction
   and expose it as ``self.network``.
+
+- ``Address.from_string`` rejects cash addresses whose payload length does
+  not match the version byte or whose padding bits are not zero, and raises
+  ``InvalidAddress`` instead of ``KeyError`` on an unknown prefix.
 
 0.5.2 (2018-05-16)
 ------------------
