@@ -1,7 +1,7 @@
 import typing
 import pytest
 
-from bitcash.exceptions import InsufficientFunds
+from bitcash.exceptions import InsufficientFunds, InvalidNetwork
 from bitcash.network.meta import Unspent
 from bitcash.transaction import (
     TxIn,
@@ -14,7 +14,7 @@ from bitcash.transaction import (
 )
 from bitcash.op import OpCodes
 from bitcash.cashaddress import Address
-from bitcash.types import CashTokens, NFTCapability, PreparedOutput
+from bitcash.types import CashTokens, Network, NFTCapability, PreparedOutput
 from bitcash.utils import hex_to_bytes
 from bitcash.wallet import PrivateKey
 from .samples import (
@@ -24,6 +24,8 @@ from .samples import (
     BITCOIN_CASHADDRESS_COMPRESSED,
     BITCOIN_CASHADDRESS_PAY2SH20,
     BITCOIN_CASHADDRESS_PAY2SH32,
+    BITCOIN_CASHADDRESS_REGTEST,
+    BITCOIN_CASHADDRESS_TEST,
 )
 
 RETURN_ADDRESS = BITCOIN_CASHADDRESS
@@ -195,6 +197,39 @@ class TestSanitizeTxData:
         assert len(outputs) == 3
         assert outputs[2][0] == OpCodes.OP_RETURN.binary + b"\x05" + b"hello"
         assert outputs[2][1] == 0
+
+    @pytest.mark.parametrize(
+        "destination,leftover",
+        [
+            (BITCOIN_CASHADDRESS_TEST, RETURN_ADDRESS),
+            (Address.from_string(BITCOIN_CASHADDRESS_REGTEST), RETURN_ADDRESS),
+            (BITCOIN_CASHADDRESS_COMPRESSED, BITCOIN_CASHADDRESS_TEST),
+        ],
+    )
+    def test_other_network_rejected(self, destination, leftover):
+        unspents = [Unspent(10000, 0, "", "", 0)]
+
+        with pytest.raises(InvalidNetwork):
+            sanitize_tx_data(
+                unspents,
+                [(destination, 1000, "satoshi")],
+                fee=1,
+                leftover=leftover,
+                network=Network.main,
+            )
+
+    def test_same_network_accepted(self):
+        unspents = [Unspent(10000, 0, "", "", 0)]
+
+        _, outputs = sanitize_tx_data(
+            unspents,
+            [(BITCOIN_CASHADDRESS_COMPRESSED, 1000, "satoshi")],
+            fee=1,
+            leftover=RETURN_ADDRESS,
+            network=Network.main,
+        )
+
+        assert len(outputs) == 2
 
     def test_fee_applied(self):
         unspents_original = [Unspent(1000, 0, "", "", 0), Unspent(1000, 0, "", "", 0)]

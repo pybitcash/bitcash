@@ -74,6 +74,18 @@ class TestAddress:
         with pytest.raises(InvalidAddress):
             Address.from_string(BITCOIN_ADDRESS_COMPRESSED)
 
+    @pytest.mark.parametrize(
+        "address,network",
+        [
+            (BITCOIN_CASHADDRESS, Network.main),
+            (BITCOIN_CASHADDRESS_CATKN, Network.main),
+            (BITCOIN_CASHADDRESS_TEST, Network.test),
+            (BITCOIN_CASHADDRESS_REGTEST, Network.regtest),
+        ],
+    )
+    def test_network(self, address, network):
+        assert Address.from_string(address).network == network
+
     def test_from_string_testnet(self):
         assert (
             bytes(Address.from_string(BITCOIN_CASHADDRESS_TEST).payload) == PUBKEY_HASH
