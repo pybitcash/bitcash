@@ -286,6 +286,9 @@ class Address:
         if prefix not in cls.VERSION_SUFFIXES:
             raise InvalidAddress(f"Unknown cash address prefix: {prefix}")
         decoded = b32decode(base32string)
+        # b32decode maps a character outside CHARSET to -1, which can pass the checksum
+        if -1 in decoded:
+            raise InvalidAddress("Cash address contains invalid characters")
 
         if not verify_checksum(prefix, decoded):
             raise InvalidAddress(

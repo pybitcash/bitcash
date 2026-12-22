@@ -166,6 +166,18 @@ class TestAddress:
         with pytest.raises(InvalidAddress, match="padding"):
             Address.from_string(encode_cashaddress("bitcoincash", data))
 
+    @pytest.mark.parametrize("char", ["b", "i", "o", "1", " ", "!"])
+    def test_from_string_invalid_character_in_checksum(self, char):
+        # the checksum is valid when the invalid character decodes to -1
+        address = f"bitcoincash:qqrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqc{char}27385f5"
+        with pytest.raises(InvalidAddress, match="contains invalid characters"):
+            Address.from_string(address)
+
+    def test_from_string_invalid_character_in_payload(self):
+        address = "bitcoincash:qqrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqbb27385f5"
+        with pytest.raises(InvalidAddress, match="contains invalid characters"):
+            Address.from_string(address)
+
     def test_address_mainnet(self):
         assert Address(payload=list(PUBKEY_HASH), version="P2PKH").payload == list(
             PUBKEY_HASH
