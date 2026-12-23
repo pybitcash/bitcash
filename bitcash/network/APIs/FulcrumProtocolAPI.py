@@ -36,6 +36,12 @@ MAX_SUBSCRIPTION_MESSAGE_SIZE = 64 * 1024
 BCH_TO_SAT_MULTIPLIER = 100000000
 # TODO: Refactor constant above into a 'constants.py' file
 _HEX_RE = re.compile(r"[0-9a-fA-F]*")
+_STALE_SOCKET_ERRORS = (
+    BrokenPipeError,
+    ConnectionResetError,
+    ssl.SSLZeroReturnError,
+    ssl.SSLEOFError,
+)
 
 
 def _parse_protocol_version(version: str) -> tuple[int, int, int]:
@@ -268,7 +274,9 @@ class FulcrumProtocolAPI(BaseAPI):
         """Send an Electrum JSON-RPC 2.0 request over the managed TLS socket.
 
         Thread-safe: acquires the internal socket lock so send and receive are atomic.
-        Automatically connects on first use and reconnects once on EOF (``ConnectTimeout``).
+        Automatically connects on first use and reconnects once on EOF (``ConnectTimeout``)
+        or stale-connection errors (``BrokenPipeError``, ``ConnectionResetError``,
+        ``ssl.SSLZeroReturnError``, ``ssl.SSLEOFError``) when reusing an open socket.
 
         :param method: Electrum JSON-RPC method name (e.g. ``"blockchain.headers.get_tip"``).
             Subscription methods (``*.subscribe``) are rejected.
@@ -300,6 +308,7 @@ class FulcrumProtocolAPI(BaseAPI):
             )
         rpc_params = [] if params is None else params
         with self._sock_lock:
+            reused_connection = self.sock is not None
             if self.sock is None:
                 self.sock = handshake(self.hostname, self.port, self.timeout)
             req_id = self._next_rpc_id() if request_id is None else request_id
@@ -312,8 +321,10 @@ class FulcrumProtocolAPI(BaseAPI):
                     request_id=req_id,
                     **kwargs,
                 )
-            except ConnectTimeout:
+            except (ConnectTimeout, *_STALE_SOCKET_ERRORS) as exc:
                 self._close_sock_locked()
+                if not isinstance(exc, ConnectTimeout) and not reused_connection:
+                    raise
                 self.sock = handshake(self.hostname, self.port, self.timeout)
                 retry_req_id = self._next_rpc_id() if request_id is None else request_id
                 try:
