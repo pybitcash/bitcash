@@ -462,7 +462,7 @@ class FulcrumProtocolAPI(BaseAPI):
         unspents = []
         for utxo in result:
             confirmations = (
-                0 if utxo["height"] <= 0 else blockheight - utxo["height"] + 1
+                0 if utxo["height"] <= 0 else max(0, blockheight - utxo["height"] + 1)
             )
             token_data = utxo.get("token_data") or {}
             token_category = token_data.get("category", None)
@@ -490,14 +490,21 @@ class FulcrumProtocolAPI(BaseAPI):
         return unspents
 
     def get_unspent(self, address: str, *args, **kwargs) -> list[Unspent]:
+        script_hex = Address.from_string(address).scriptcode.hex()
         result = self._send_rpc(
             "blockchain.address.listunspent",
             [address, "include_tokens"],
             *args,
             **kwargs,
         )
+        if not isinstance(result, list):
+            raise InvalidEndpointResponse(
+                f"Expected list from blockchain.address.listunspent, "
+                f"got {type(result).__name__}"
+            )
+        if not result:
+            return []
         blockheight = self.get_blockheight()
-        script_hex = Address.from_string(address).scriptcode.hex()
         return self._parse_unspents(result, blockheight, script_hex)
 
     def get_unspent_by_scripthash(
@@ -539,6 +546,11 @@ class FulcrumProtocolAPI(BaseAPI):
             *args,
             **kwargs,
         )
+        if not isinstance(result, list):
+            raise InvalidEndpointResponse(
+                f"Expected list from blockchain.scripthash.listunspent, "
+                f"got {type(result).__name__}"
+            )
         if not result:
             return []
         blockheight = self.get_blockheight()

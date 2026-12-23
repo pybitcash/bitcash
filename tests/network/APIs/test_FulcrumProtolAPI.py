@@ -9,7 +9,11 @@ from unittest.mock import MagicMock
 import pytest
 from requests.exceptions import ConnectTimeout, ContentDecodingError
 
-from bitcash.exceptions import InvalidEndpointResponse, TLSHandshakeError
+from bitcash.exceptions import (
+    InvalidAddress,
+    InvalidEndpointResponse,
+    TLSHandshakeError,
+)
 from bitcash.network.APIs import FulcrumProtocolAPI as _fapi
 from bitcash.network.APIs import SubscriptionHandle
 from bitcash.network.APIs.FulcrumProtocolAPI import FulcrumProtocolAPI
@@ -442,10 +446,61 @@ class TestFulcrumProtolAPI:
 
         self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
         assert self.api.get_unspent(BITCOIN_CASHADDRESS_CATKN) == []
-        assert calls[0] == (
-            "blockchain.address.listunspent",
-            [BITCOIN_CASHADDRESS_CATKN, "include_tokens"],
+        assert calls == [
+            (
+                "blockchain.address.listunspent",
+                [BITCOIN_CASHADDRESS_CATKN, "include_tokens"],
+            )
+        ]
+
+    def test_get_unspent_validates_address_before_rpc(self):
+        calls = []
+
+        def fail_send(sock, method, params, *args, **kwargs):
+            calls.append((method, params))
+            raise AssertionError("RPC should not be called for invalid address")
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fail_send)
+        prefixless = BITCOIN_CASHADDRESS_CATKN.split(":", 1)[1]
+        for bad_address in ("not-an-address", prefixless):
+            with pytest.raises(InvalidAddress):
+                self.api.get_unspent(bad_address)
+        assert calls == []
+
+    def test_get_unspent_clamps_negative_confirmations(self):
+        def fake_send(sock, method, params, *args, **kwargs):
+            if method == "blockchain.address.listunspent":
+                return [
+                    {
+                        "height": 845085,
+                        "tx_hash": "11" * 32,
+                        "tx_pos": 0,
+                        "value": 1000,
+                    }
+                ]
+            if method == "blockchain.headers.get_tip":
+                return {"height": 845080}
+            raise AssertionError(f"Unexpected method: {method}")
+
+        self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+        unspents = self.api.get_unspent(BITCOIN_CASHADDRESS_CATKN)
+        assert len(unspents) == 1
+        assert unspents[0].confirmations == 0
+
+    @pytest.mark.parametrize("bad_result", [None, {}, "", 0, False, "not-a-list"])
+    def test_get_unspent_rejects_non_list_result(self, bad_result):
+        from bitcash.crypto import sha256
+
+        self.monkeypatch.setattr(
+            _fapi, "send_json_rpc_payload", lambda *args, **kwargs: bad_result
         )
+        with pytest.raises(InvalidEndpointResponse, match="Expected list"):
+            self.api.get_unspent(BITCOIN_CASHADDRESS_CATKN)
+
+        script_hex = "51aa"
+        scripthash = sha256(bytes.fromhex(script_hex))[::-1].hex()
+        with pytest.raises(InvalidEndpointResponse, match="Expected list"):
+            self.api.get_unspent_by_scripthash(scripthash, script=script_hex)
 
     def test_get_unspent_by_scripthash(self):
         from bitcash.crypto import sha256
