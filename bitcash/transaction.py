@@ -10,10 +10,10 @@ from bitcash.cashtoken import (
     select_cashtoken_utxo,
 )
 from bitcash.crypto import double_sha256, sha256
-from bitcash.exceptions import InsufficientFunds
+from bitcash.exceptions import InsufficientFunds, InvalidNetwork
 from bitcash.network.meta import Unspent
 from bitcash.op import OpCodes
-from bitcash.types import CashTokens, PreparedOutput, UserOutput
+from bitcash.types import CashTokens, Network, PreparedOutput, UserOutput
 from bitcash.utils import (
     bytes_to_hex,
     chunk_data,
@@ -136,17 +136,23 @@ def sanitize_tx_data(
     message: Optional[Union[bytes, str]] = None,
     compressed: bool = True,
     custom_pushdata: bool = False,
+    network: Optional[Network] = None,
 ):
     """
     sanitize_tx_data()
 
     fee is in satoshis per byte.
+    network is the network being spent from: when given, the outputs and the
+    leftover must pay to addresses of that network.
     """
     unspents = deepcopy(unspents)
     leftover_address = Address.from_string(leftover)
 
     if not unspents:
         raise ValueError("Transactions must have at least one unspent.")
+
+    if network is not None:
+        verify_destinations_network(outputs, leftover_address, network)
 
     prepared_outputs: list[PreparedOutput] = [
         prepare_output(output) for output in outputs
@@ -258,6 +264,29 @@ def sanitize_tx_data(
     prepared_outputs.extend(message_outputs)
 
     return unspents, prepared_outputs
+
+
+def verify_destinations_network(
+    outputs: Sequence[UserOutput], leftover_address: Address, network: Network
+) -> None:
+    """
+    Raises InvalidNetwork if an output or the leftover pays to an address of
+    another network than the one being spent from.
+    """
+    destinations = [leftover_address]
+    for output in outputs:
+        destination = output[0]
+        if not isinstance(destination, Address):
+            destination = Address.from_string(destination)
+        destinations.append(destination)
+
+    for destination in destinations:
+        if destination.network != network:
+            raise InvalidNetwork(
+                f"Cannot send to {destination.network.value} address "
+                f"{destination.cash_address()} when spending from a "
+                f"{network.value} address."
+            )
 
 
 def construct_output_block(outputs: Sequence[PreparedOutput]) -> bytes:

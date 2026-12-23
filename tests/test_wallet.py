@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from bitcash.crypto import ECPrivateKey
+from bitcash.exceptions import InvalidNetwork
 from bitcash.curve import Point
 from bitcash.format import verify_sig
 from bitcash.wallet import (
@@ -232,7 +233,7 @@ class TestPrivateKey:
         ]
         outputs_original = [
             (
-                "bitcoincash:prseh0a4aejjcewhc665wjqhppgwrz2lw5txgn666a",
+                "bchtest:prseh0a4aejjcewhc665wjqhppgwrz2lw505v5cdap",
                 11065,
                 "satoshi",
             ),
@@ -243,7 +244,7 @@ class TestPrivateKey:
             outputs_original,
             unspents=unspents_original,
             fee=1,
-            leftover="bitcoincash:qpqpu8xr56gmccalfssssjm2pcpv6d2fhur48wjdzf",
+            leftover="bchtest:qpqpu8xr56gmccalfssssjm2pcpv6d2fhu88rfs694",
         )
         out = tx[478:]
 
@@ -274,7 +275,7 @@ class TestPrivateKey:
                 CASHTOKEN_AMOUNT,
             )
         ]
-        outputs = [(BITCOIN_CASHADDRESS, 1000, "satoshi")]
+        outputs = [(BITCOIN_CASHADDRESS_TEST, 1000, "satoshi")]
 
         key = wif_to_key("cU6s7jckL3bZUUkb3Q2CD9vNu8F1o58K5R5a3JFtidoccMbhEGKZ")
         # will raise error if leftover not cashtoken
@@ -283,6 +284,26 @@ class TestPrivateKey:
             unspents=unspents_original,
             fee=0,
         )
+
+    @pytest.mark.parametrize(
+        "wif,destination,leftover",
+        [
+            (WALLET_FORMAT_MAIN, BITCOIN_CASHADDRESS_TEST, None),
+            (WALLET_FORMAT_MAIN, BITCOIN_CASHADDRESS, BITCOIN_CASHADDRESS_REGTEST),
+            (WALLET_FORMAT_TEST, BITCOIN_CASHADDRESS, None),
+            (WALLET_FORMAT_TEST, BITCOIN_CASHADDRESS_TEST, BITCOIN_CASHADDRESS),
+        ],
+    )
+    def test_create_transaction_rejects_other_network(self, wif, destination, leftover):
+        key = wif_to_key(wif)
+        unspents = [Unspent(10000, 1, key.scriptcode.hex(), "aa" * 32, 0)]
+
+        with pytest.raises(InvalidNetwork):
+            key.create_transaction(
+                [(destination, 1000, "satoshi")],
+                unspents=unspents,
+                leftover=leftover,
+            )
 
     @patch("bitcash.wallet.NetworkAPI")
     def test_subscribe_returns_handle(self, mock_network_api):

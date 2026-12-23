@@ -50,6 +50,10 @@ Unreleased (see `master <https://github.com/ofek/bitcash>`_)
   not match the version byte or whose padding bits are not zero, and raises
   ``InvalidAddress`` instead of ``KeyError`` on an unknown prefix.
 
+- Wallets refuse to build a transaction whose outputs or leftover pay to an
+  address of another network (for example a ``bchtest:`` address from a
+  mainnet key) and raise ``InvalidNetwork``.
+
 0.5.2 (2018-05-16)
 ------------------
 

@@ -168,6 +168,13 @@ class Address:
         return self.prefix + ":" + b32encode(payload + checksum)
 
     @property
+    def network(self) -> Network:
+        """
+        Network the Address belongs to
+        """
+        return Address.VERSIONS[self.version].network
+
+    @property
     def scriptcode(self) -> bytes:
         """
         Generate the locking script of the Address

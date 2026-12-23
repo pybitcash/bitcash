@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Callable, Literal, Optional, Sequence, Union
 
+from bitcash.cashaddress import Address
 from bitcash.cashtoken import Unspents
 from bitcash.crypto import ECPrivateKey
 from bitcash.curve import Point
@@ -316,6 +317,7 @@ class PrivateKey(BaseKey):
             message=message,
             compressed=self.is_compressed(),
             custom_pushdata=custom_pushdata,
+            network=self._network,
         )
 
         return create_p2pkh_transaction(self, unspents, prepared_outputs)
@@ -454,6 +456,7 @@ class PrivateKey(BaseKey):
             combine=combine,
             message=message,
             compressed=compressed,
+            network=Address.from_string(address).network,
         )
 
         serialized_outputs = [
