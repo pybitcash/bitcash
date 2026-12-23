@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
 import ssl
 import threading
@@ -11,6 +12,7 @@ from typing import Any, Callable, Literal, Optional, Union, overload
 from requests.exceptions import ConnectTimeout, ContentDecodingError
 
 from bitcash.cashaddress import Address
+from bitcash.crypto import sha256
 from bitcash.exceptions import (
     DataNotFound,
     InvalidEndpointResponse,
@@ -33,6 +35,7 @@ MAX_SUBSCRIPTION_MESSAGE_SIZE = 64 * 1024
 
 BCH_TO_SAT_MULTIPLIER = 100000000
 # TODO: Refactor constant above into a 'constants.py' file
+_HEX_RE = re.compile(r"[0-9a-fA-F]*")
 
 
 def _parse_protocol_version(version: str) -> tuple[int, int, int]:
@@ -452,20 +455,16 @@ class FulcrumProtocolAPI(BaseAPI):
                 return sats
         raise DataNotFound(f"Transaction {txid=} doesn't have {txindex=}")
 
-    def get_unspent(self, address: str, *args, **kwargs) -> list[Unspent]:
-        result = self._send_rpc(
-            "blockchain.address.listunspent",
-            [address, "include_tokens"],
-            *args,
-            **kwargs,
-        )
-        blockheight = self.get_blockheight()
+    @staticmethod
+    def _parse_unspents(
+        result: list[dict[str, Any]], blockheight: int, script_hex: str
+    ) -> list[Unspent]:
         unspents = []
         for utxo in result:
             confirmations = (
-                0 if utxo["height"] == 0 else blockheight - utxo["height"] + 1
+                0 if utxo["height"] <= 0 else blockheight - utxo["height"] + 1
             )
-            token_data = utxo.get("token_data", {})
+            token_data = utxo.get("token_data") or {}
             token_category = token_data.get("category", None)
             nft = token_data.get("nft", None)
             if nft is None:
@@ -475,12 +474,11 @@ class FulcrumProtocolAPI(BaseAPI):
                 nft_commitment = bytes.fromhex(nft["commitment"])
                 nft_capability = nft["capability"]
             token_amount = int(token_data.get("amount", "0"))
-            # add unspent
             unspents.append(
                 Unspent(
                     int(utxo["value"]),
                     confirmations,
-                    Address.from_string(address).scriptcode.hex(),
+                    script_hex,
                     utxo["tx_hash"],
                     utxo["tx_pos"],
                     token_category,
@@ -490,6 +488,92 @@ class FulcrumProtocolAPI(BaseAPI):
                 )
             )
         return unspents
+
+    def get_unspent(self, address: str, *args, **kwargs) -> list[Unspent]:
+        result = self._send_rpc(
+            "blockchain.address.listunspent",
+            [address, "include_tokens"],
+            *args,
+            **kwargs,
+        )
+        blockheight = self.get_blockheight()
+        script_hex = Address.from_string(address).scriptcode.hex()
+        return self._parse_unspents(result, blockheight, script_hex)
+
+    def get_unspent_by_scripthash(
+        self, scripthash: str, script: str, *args, **kwargs
+    ) -> list[Unspent]:
+        """Return unspent outputs for an Electrum scripthash (reversed SHA-256 of locking bytecode).
+
+        :param scripthash: 64-character hex Electrum scripthash.
+        :param script: Hex locking bytecode (without CashToken prefix) matching
+            ``scripthash``, set as ``Unspent.script`` on the returned outputs.
+        :returns: List of unspent outputs (including CashTokens).
+        """
+        if not isinstance(scripthash, str):
+            raise TypeError(
+                f"scripthash must be a 64-character hex string, got {type(scripthash).__name__}"
+            )
+        if len(scripthash) != 64 or not _HEX_RE.fullmatch(scripthash):
+            raise ValueError(
+                f"scripthash must be a 64-character hex string, got {scripthash!r}"
+            )
+        if not isinstance(script, str):
+            raise TypeError(
+                f"script must be a non-empty even-length hex string, got {type(script).__name__}"
+            )
+        if not script or len(script) % 2 != 0 or not _HEX_RE.fullmatch(script):
+            raise ValueError(
+                f"script must be a non-empty even-length hex string, got {script!r}"
+            )
+        normalized_scripthash = scripthash.lower()
+        expected_scripthash = sha256(bytes.fromhex(script))[::-1].hex()
+        if expected_scripthash != normalized_scripthash:
+            raise ValueError(
+                f"script hashes to {expected_scripthash}, does not match "
+                f"scripthash {normalized_scripthash}"
+            )
+        result = self._send_rpc(
+            "blockchain.scripthash.listunspent",
+            [normalized_scripthash, "include_tokens"],
+            *args,
+            **kwargs,
+        )
+        if not result:
+            return []
+        blockheight = self.get_blockheight()
+        return self._parse_unspents(result, blockheight, script.lower())
+
+    def get_unspent_for_locking_bytecode(
+        self, locking_bytecode: Union[bytes, bytearray, str], *args, **kwargs
+    ) -> list[Unspent]:
+        """Return unspent outputs for an arbitrary locking bytecode (e.g. P2S contracts).
+
+        :param locking_bytecode: Raw locking script bytes/bytearray or hex string
+            (without CashToken prefix).
+        :returns: List of unspent outputs (including CashTokens), with ``Unspent.script``
+            populated with the lowercase hex locking bytecode.
+        """
+        if isinstance(locking_bytecode, (bytes, bytearray)):
+            script_bytes = bytes(locking_bytecode)
+        elif isinstance(locking_bytecode, str):
+            if len(locking_bytecode) % 2 != 0 or not _HEX_RE.fullmatch(
+                locking_bytecode
+            ):
+                raise ValueError(
+                    f"locking_bytecode must be an even-length hex string, got {locking_bytecode!r}"
+                )
+            script_bytes = bytes.fromhex(locking_bytecode)
+        else:
+            raise TypeError(
+                f"locking_bytecode must be bytes, bytearray, or hex str, got {type(locking_bytecode).__name__}"
+            )
+        if not script_bytes:
+            raise ValueError("locking_bytecode cannot be empty")
+        scripthash = sha256(script_bytes)[::-1].hex()
+        return self.get_unspent_by_scripthash(
+            scripthash, script_bytes.hex(), *args, **kwargs
+        )
 
     @overload
     def get_raw_transaction(
