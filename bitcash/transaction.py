@@ -1,6 +1,6 @@
 import logging
 from copy import deepcopy
-from typing import Optional, Sequence, Union
+from typing import Iterable, Optional, Sequence, Union
 
 from bitcash.cashaddress import Address
 from bitcash.cashtoken import (
@@ -129,7 +129,7 @@ def get_op_pushdata_code(dest: bytes) -> bytes:
 
 def sanitize_tx_data(
     unspents: list[Unspent],
-    outputs: Sequence[UserOutput],
+    outputs: Iterable[UserOutput],
     fee: int,
     leftover: str,
     combine: bool = True,
@@ -151,6 +151,7 @@ def sanitize_tx_data(
     if not unspents:
         raise ValueError("Transactions must have at least one unspent.")
 
+    outputs = list(outputs)
     if network is not None:
         verify_destinations_network(outputs, leftover_address, network)
 

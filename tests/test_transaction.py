@@ -231,6 +231,29 @@ class TestSanitizeTxData:
 
         assert len(outputs) == 2
 
+    def test_iterator_outputs_preserved_with_network(self):
+        unspents = [Unspent(10000, 0, "", "", 0)]
+        raw_outputs = [(BITCOIN_CASHADDRESS_COMPRESSED, 1000, "satoshi")]
+
+        expected_unspents, expected_outputs = sanitize_tx_data(
+            unspents,
+            raw_outputs,
+            fee=1,
+            leftover=RETURN_ADDRESS,
+            network=Network.main,
+        )
+        gen_unspents, gen_outputs = sanitize_tx_data(
+            unspents,
+            (output for output in raw_outputs),
+            fee=1,
+            leftover=RETURN_ADDRESS,
+            network=Network.main,
+        )
+
+        assert gen_unspents == expected_unspents
+        assert gen_outputs == expected_outputs
+        assert len(gen_outputs) == 2
+
     def test_fee_applied(self):
         unspents_original = [Unspent(1000, 0, "", "", 0), Unspent(1000, 0, "", "", 0)]
         outputs_original = [(BITCOIN_CASHADDRESS_COMPRESSED, 2000, "satoshi")]
