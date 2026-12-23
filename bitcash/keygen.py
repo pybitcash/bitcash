@@ -12,7 +12,7 @@ from bitcash.format import bytes_to_wif, public_key_to_address
 def generate_key_address_pair():  # pragma: no cover
     private_key = ECPrivateKey()
     address = public_key_to_address(private_key.public_key.format())
-    return bytes_to_wif(private_key.secret), address
+    return bytes_to_wif(private_key.secret, compressed=True), address
 
 
 def generate_matching_address(prefix: str, cores="all"):  # pragma: no cover
@@ -63,7 +63,7 @@ def generate_matching_address(prefix: str, cores="all"):  # pragma: no cover
         sys.stdout.flush()
 
     private_key, address = queue.get()
-    print(f"\n\nWIF: {bytes_to_wif(private_key)}\nAddress: {address}")
+    print(f"\n\nWIF: {bytes_to_wif(private_key, compressed=True)}\nAddress: {address}")
 
 
 def generate_key_address_pairs(prefix, counter, match, queue):  # pragma: no cover
