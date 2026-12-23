@@ -54,7 +54,8 @@ setup(
         "cache": ("lmdb",),
     },
     tests_require=["pytest"],
-    packages=find_packages(),
+    packages=find_packages(exclude=("tests", "tests.*")),
+    package_data={"bitcash": ["py.typed"]},
     entry_points={
         "console_scripts": ("bitcash = bitcash.cli:bitcash",),
     },
