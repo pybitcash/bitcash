@@ -1,0 +1,39 @@
+name: Coverage
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  coverage:
+    name: Coverage report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests with coverage
+        run: |
+          coverage run -m pytest -m "not regtest" -rw
+          coverage xml
+
+      - name: Comment coverage on the pull request
+        # A pull request from a fork gets a read-only token, which cannot comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: orgoro/coverage@ca0c362dc1a4f100447309405e6dfea47e251495 # v3.3.1
+        with:
+          coverageFile: coverage.xml
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write coverage to the job summary
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"

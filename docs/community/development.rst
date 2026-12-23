@@ -12,7 +12,8 @@ Philosophy
 Continuous Integration
 ----------------------
 
-`GitHub actions`_ is used for testing.
+`GitHub actions`_ is used for testing, and reports code coverage on pull
+requests.
 
 Documentation
 -------------
