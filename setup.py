@@ -48,6 +48,7 @@ setup(
         "Programming Language :: Python :: Implementation :: CPython",
         "Programming Language :: Python :: Implementation :: PyPy",
     ],
+    python_requires=">=3.10",
     install_requires=["coincurve>=4.3.0", "requests"],
     extras_require={
         "cli": ("appdirs", "click", "privy", "tinydb"),
