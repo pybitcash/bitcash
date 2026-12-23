@@ -519,9 +519,11 @@ class TestFulcrumProtolAPI:
             ),
         ]
 
-        # Read-only query omitting script leaves Unspent.script empty
-        unspents_no_script = self.api.get_unspent_by_scripthash(scripthash)
-        assert [u.script for u in unspents_no_script] == ["", "", ""]
+        # script is required, so an Unspent never gets an empty, unspendable script
+        with pytest.raises(TypeError, match="script"):
+            self.api.get_unspent_by_scripthash(scripthash)  # type: ignore[call-arg]
+        with pytest.raises(ValueError, match="non-empty"):
+            self.api.get_unspent_by_scripthash(scripthash, script="")
 
         # Empty result returns [] without calling get_blockheight
         empty_calls = []
@@ -531,7 +533,7 @@ class TestFulcrumProtolAPI:
             return []
 
         self.monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send_empty)
-        assert self.api.get_unspent_by_scripthash(scripthash) == []
+        assert self.api.get_unspent_by_scripthash(scripthash, script=script_hex) == []
         assert empty_calls == [
             (
                 "blockchain.scripthash.listunspent",
@@ -541,11 +543,11 @@ class TestFulcrumProtolAPI:
 
         # Invalid scripthash, invalid script, or mismatched script/scripthash rejected
         with pytest.raises(TypeError, match="scripthash"):
-            self.api.get_unspent_by_scripthash(123)  # type: ignore[arg-type]
-        with pytest.raises(ValueError, match="scripthash"):
-            self.api.get_unspent_by_scripthash("not-hex")
-        with pytest.raises(ValueError, match="scripthash"):
-            self.api.get_unspent_by_scripthash("ab" * 31)
+            self.api.get_unspent_by_scripthash(123, script=script_hex)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="scripthash must be"):
+            self.api.get_unspent_by_scripthash("not-hex", script=script_hex)
+        with pytest.raises(ValueError, match="scripthash must be"):
+            self.api.get_unspent_by_scripthash("ab" * 31, script=script_hex)
         with pytest.raises(TypeError, match="script"):
             self.api.get_unspent_by_scripthash(scripthash, script=123)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="script"):

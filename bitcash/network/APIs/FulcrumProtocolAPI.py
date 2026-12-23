@@ -451,20 +451,13 @@ class FulcrumProtocolAPI(BaseAPI):
         return self._parse_unspents(result, blockheight, script_hex)
 
     def get_unspent_by_scripthash(
-        self, scripthash: str, script: str = "", *args, **kwargs
+        self, scripthash: str, script: str, *args, **kwargs
     ) -> list[Unspent]:
         """Return unspent outputs for an Electrum scripthash (reversed SHA-256 of locking bytecode).
 
-        Note:
-            When ``script`` is omitted (defaults to ``""``), the returned :class:`Unspent`
-            objects have an empty ``script`` and **cannot be spent as-is** (signing with an
-            empty ``scriptCode`` produces an invalid signature). For spendable UTXOs, either
-            pass the matching locking bytecode hex via ``script`` or use
-            :meth:`get_unspent_for_locking_bytecode` instead.
-
         :param scripthash: 64-character hex Electrum scripthash.
-        :param script: Optional hex locking bytecode (without CashToken prefix) matching
-            ``scripthash`` to populate on returned ``Unspent.script``.
+        :param script: Hex locking bytecode (without CashToken prefix) matching
+            ``scripthash``, set as ``Unspent.script`` on the returned outputs.
         :returns: List of unspent outputs (including CashTokens).
         """
         if not isinstance(scripthash, str):
@@ -477,20 +470,19 @@ class FulcrumProtocolAPI(BaseAPI):
             )
         if not isinstance(script, str):
             raise TypeError(
-                f"script must be an even-length hex string, got {type(script).__name__}"
+                f"script must be a non-empty even-length hex string, got {type(script).__name__}"
             )
-        if len(script) % 2 != 0 or not _HEX_RE.fullmatch(script):
+        if not script or len(script) % 2 != 0 or not _HEX_RE.fullmatch(script):
             raise ValueError(
-                f"script must be an even-length hex string, got {script!r}"
+                f"script must be a non-empty even-length hex string, got {script!r}"
             )
         normalized_scripthash = scripthash.lower()
-        if script:
-            expected_scripthash = sha256(bytes.fromhex(script))[::-1].hex()
-            if expected_scripthash != normalized_scripthash:
-                raise ValueError(
-                    f"script hashes to {expected_scripthash}, does not match "
-                    f"scripthash {normalized_scripthash}"
-                )
+        expected_scripthash = sha256(bytes.fromhex(script))[::-1].hex()
+        if expected_scripthash != normalized_scripthash:
+            raise ValueError(
+                f"script hashes to {expected_scripthash}, does not match "
+                f"scripthash {normalized_scripthash}"
+            )
         result = self._send_rpc(
             "blockchain.scripthash.listunspent",
             [normalized_scripthash, "include_tokens"],
