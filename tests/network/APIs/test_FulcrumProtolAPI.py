@@ -1344,3 +1344,135 @@ class TestFulcrumSocketResetAndRpcId:
             api.send_rpc("server.ping", [], request_id=bad_id)  # type: ignore[arg-type]
         assert not handshake_called
         assert api.sock is None
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            BrokenPipeError("broken pipe"),
+            ConnectionResetError("connection reset"),
+            ssl.SSLZeroReturnError("ssl eof"),
+            ssl.SSLEOFError("unexpected eof"),
+        ],
+    )
+    def test_reused_socket_reconnects_and_retries_on_stale_errors(
+        self, monkeypatch, exc
+    ):
+        stale_sock = MagicMock()
+        fresh_sock = MagicMock()
+        handshakes = []
+
+        def fake_handshake(hostname, port, timeout):
+            handshakes.append((hostname, port, timeout))
+            return fresh_sock
+
+        seen = []
+
+        def fake_send(sock, method, params, *args, request_id="bitcash", **kwargs):
+            seen.append((sock, request_id))
+            if sock is stale_sock:
+                raise exc
+            return {"height": 900_000}
+
+        monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        api.sock = stale_sock
+
+        assert api.get_blockheight() == 900_000
+        assert len(handshakes) == 1
+        assert seen == [(stale_sock, 1), (fresh_sock, 2)]
+        stale_sock.close.assert_called_once()
+        fresh_sock.close.assert_not_called()
+        assert api.sock is fresh_sock
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            BrokenPipeError("broken pipe"),
+            ConnectionResetError("connection reset"),
+            ssl.SSLZeroReturnError("ssl eof"),
+            ssl.SSLEOFError("unexpected eof"),
+        ],
+    )
+    def test_fresh_socket_does_not_retry_on_stale_errors(self, monkeypatch, exc):
+        sockets = []
+
+        def fake_handshake(hostname, port, timeout):
+            sock = MagicMock()
+            sockets.append(sock)
+            return sock
+
+        attempts = [0]
+
+        def fake_send(sock, method, params, *args, request_id="bitcash", **kwargs):
+            attempts[0] += 1
+            raise exc
+
+        monkeypatch.setattr(_fapi, "handshake", fake_handshake)
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        with pytest.raises(type(exc)):
+            api.get_blockheight()
+
+        assert attempts[0] == 1
+        assert len(sockets) == 1
+        sockets[0].close.assert_called_once()
+        assert api.sock is None
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            socket.timeout("timed out"),
+            TimeoutError("timed out"),
+            ssl.SSLError("generic ssl error"),
+            ssl.SSLCertVerificationError("cert failed"),
+        ],
+    )
+    def test_reused_socket_does_not_retry_on_timeout_or_other_ssl_errors(
+        self, monkeypatch, exc
+    ):
+        stale_sock = MagicMock()
+        handshake_called = False
+
+        def fail_handshake(*args, **kwargs):
+            nonlocal handshake_called
+            handshake_called = True
+            raise AssertionError("handshake should not be called")
+
+        def fake_send(sock, method, params, *args, request_id="bitcash", **kwargs):
+            raise exc
+
+        monkeypatch.setattr(_fapi, "handshake", fail_handshake)
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", fake_send)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        api.sock = stale_sock
+
+        with pytest.raises(type(exc)):
+            api.get_blockheight()
+
+        assert not handshake_called
+        stale_sock.close.assert_called_once()
+        assert api.sock is None
+
+    def test_reused_socket_closes_retry_socket_if_retry_also_fails(self, monkeypatch):
+        stale_sock = MagicMock()
+        retry_sock = MagicMock()
+        monkeypatch.setattr(_fapi, "handshake", lambda h, p, t: retry_sock)
+
+        def always_reset(sock, method, params, *args, request_id="bitcash", **kwargs):
+            raise ConnectionResetError("reset")
+
+        monkeypatch.setattr(_fapi, "send_json_rpc_payload", always_reset)
+
+        api = FulcrumProtocolAPI("dummy.com:50002")
+        api.sock = stale_sock
+
+        with pytest.raises(ConnectionResetError):
+            api.get_blockheight()
+
+        stale_sock.close.assert_called_once()
+        retry_sock.close.assert_called_once()
+        assert api.sock is None
