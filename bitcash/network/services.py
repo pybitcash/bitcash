@@ -31,6 +31,11 @@ ENDPOINT_ENV_VARIABLES = {
 # Default API call total time timeout
 DEFAULT_TIMEOUT = 5
 
+# Chaingraph returns large result sets a page at a time, and a single page can
+# take several times longer than a regular call. Scales with DEFAULT_TIMEOUT so
+# that set_service_timeout applies to paginated calls too.
+CHAINGRAPH_PAGE_TIMEOUT_MULTIPLIER = 12
+
 # Default sanitized endpoint, based on blockheigt, cache timeout
 DEFAULT_SANITIZED_ENDPOINTS_CACHE_TIME = 300
 
@@ -43,6 +48,17 @@ BCH_TO_SAT_MULTIPLIER = 100000000
 def set_service_timeout(seconds: int) -> None:
     global DEFAULT_TIMEOUT
     DEFAULT_TIMEOUT = seconds
+
+
+def get_paginated_timeout(endpoint: BaseAPI) -> int:
+    """Timeout of a call that the endpoint may answer in pages
+
+    Only Chaingraph paginates, the other endpoints keep the default timeout so
+    that a hung endpoint is skipped as quickly as for any other call.
+    """
+    if isinstance(endpoint, ChaingraphAPI):
+        return DEFAULT_TIMEOUT * CHAINGRAPH_PAGE_TIMEOUT_MULTIPLIER
+    return DEFAULT_TIMEOUT
 
 
 def get_endpoints_for(network: str) -> tuple[BaseAPI, ...]:
@@ -257,7 +273,9 @@ class NetworkAPI:
         """
         for endpoint in get_sanitized_endpoints_for(network):
             try:
-                return endpoint.get_transactions(address, timeout=DEFAULT_TIMEOUT)
+                return endpoint.get_transactions(
+                    address, timeout=get_paginated_timeout(endpoint)
+                )
             except cls.IGNORED_ERRORS:  # pragma: no cover
                 pass
 
@@ -316,7 +334,9 @@ class NetworkAPI:
 
         for endpoint in get_sanitized_endpoints_for(network):
             try:
-                return endpoint.get_unspent(address, timeout=DEFAULT_TIMEOUT)
+                return endpoint.get_unspent(
+                    address, timeout=get_paginated_timeout(endpoint)
+                )
             except cls.IGNORED_ERRORS:  # pragma: no cover
                 pass
 
@@ -364,6 +384,9 @@ class NetworkAPI:
         :param has_token: If True, only return addresses holding fungible tokens of this category.
         :returns: A set of addresses holding the cashtoken.
         :raises ConnectionError: If all API services fail.
+
+        .. note:: This call may take over a minute for tokens with thousands of holders,
+            as results are fetched in pages.
         """
         for endpoint in get_sanitized_endpoints_for(network):
             try:
@@ -372,7 +395,7 @@ class NetworkAPI:
                     nft_capability,
                     nft_commitment,
                     has_token,
-                    timeout=DEFAULT_TIMEOUT,
+                    timeout=get_paginated_timeout(endpoint),
                 )
             except NotImplementedError:
                 continue

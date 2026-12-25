@@ -80,6 +80,9 @@ If you want to change the default timeout of 5 seconds for service API calls:
     >>> from bitcash import set_service_timeout
     >>> set_service_timeout(3)
 
+Chaingraph returns unspents, transaction history and cashtoken holders in
+pages, and allows each page 12 times this timeout (60 seconds by default).
+
 .. _cache times:
 
 Cache Times

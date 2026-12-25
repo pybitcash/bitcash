@@ -583,3 +583,131 @@ class TestChaingraphAPI:
         assert "nonfungible_token_commitment" in query
         assert "fungible_token_amount" in query
         assert session.last_request["variables"]["commitment"] == "\\xff"
+
+
+class PagedSession:
+    """Answers each request with the next page and records the requests"""
+
+    def __init__(self, pages):
+        self.pages = list(pages)
+        self.requests = []
+
+    def post(self, url, json, *args, **kwargs):
+        self.requests.append({**json, "variables": dict(json["variables"])})
+        return DummyRequest(self.pages[len(self.requests) - 1])
+
+
+def _utxo(txid, index, height=None):
+    block_inclusions = [] if height is None else [{"block": {"height": str(height)}}]
+    return {
+        "transaction_hash": "\\x" + txid,
+        "output_index": str(index),
+        "value_satoshis": "1000",
+        "token_category": None,
+        "fungible_token_amount": None,
+        "nonfungible_token_capability": None,
+        "nonfungible_token_commitment": None,
+        "locking_bytecode": _LOCKING,
+        "transaction": {"block_inclusions": block_inclusions},
+        "spent_by": [],
+    }
+
+
+class TestChaingraphAPIPagination:
+    def setup_method(self):
+        self.api = ChaingraphAPI("https://dummy.com/v1/graphql")
+
+    def test_get_unspent_pages_with_keyset_cursor(self, monkeypatch):
+        monkeypatch.setattr(_capi, "UNSPENT_PAGE_SIZE", 2)
+        pages = [
+            {
+                "data": {
+                    "block": [{"height": "100"}],
+                    "search_output": [_utxo("aa", 0, 100), _utxo("bb", 0, 90)],
+                }
+            },
+            {
+                "data": {
+                    # a block was found between the two pages
+                    "block": [{"height": "101"}],
+                    "search_output": [_utxo("cc", 1, 101)],
+                }
+            },
+        ]
+        session = PagedSession(pages)
+        monkeypatch.setattr(_capi, "session", session)
+
+        unspents = self.api.get_unspent(BITCOIN_CASHADDRESS)
+
+        assert [(u.txid, u.txindex) for u in unspents] == [
+            ("aa", 0),
+            ("bb", 0),
+            ("cc", 1),
+        ]
+        # confirmations are counted from the tip of the page of the unspent
+        assert [u.confirmations for u in unspents] == [1, 11, 1]
+        assert len(session.requests) == 2
+        first, second = (request["variables"] for request in session.requests)
+        assert (first["after_index"], first["after_hash"]) == ("-1", "\\x")
+        assert (second["after_index"], second["after_hash"]) == ("0", "\\xbb")
+        assert first["limit"] == second["limit"] == 2
+        assert "offset" not in second
+        assert "order_by" in session.requests[0]["query"]
+
+    def test_get_unspent_included_output_has_a_confirmation(self, monkeypatch):
+        # the row was read after a block that the tip query did not see yet
+        page = {
+            "data": {
+                "block": [{"height": "100"}],
+                "search_output": [_utxo("aa", 0, 102)],
+            }
+        }
+        monkeypatch.setattr(_capi, "session", PagedSession([page]))
+
+        unspents = self.api.get_unspent(BITCOIN_CASHADDRESS)
+
+        assert [u.confirmations for u in unspents] == [1]
+
+    def test_get_transactions_pages_and_sorts_unconfirmed_first(self, monkeypatch):
+        monkeypatch.setattr(_capi, "TRANSACTIONS_PAGE_SIZE", 2)
+        spent = _utxo("bb", 3, 90)
+        spent["spent_by"] = [{"transaction": {"hash": "\\xdd", "block_inclusions": []}}]
+        pages = [
+            {"data": {"search_output": [_utxo("aa", 0), spent]}},
+            {"data": {"search_output": [_utxo("cc", 5, 101)]}},
+        ]
+        session = PagedSession(pages)
+        monkeypatch.setattr(_capi, "session", session)
+
+        transactions = self.api.get_transactions(BITCOIN_CASHADDRESS)
+
+        assert sorted(transactions[:2]) == ["aa", "dd"]
+        assert transactions[2:] == ["cc", "bb"]
+        assert len(session.requests) == 2
+        second = session.requests[1]["variables"]
+        assert (second["after_index"], second["after_hash"]) == ("3", "\\xbb")
+
+    def test_get_cashtoken_addresses_pages(self, monkeypatch):
+        monkeypatch.setattr(_capi, "CASHTOKEN_ADDRESSES_PAGE_SIZE", 1)
+        pages = [
+            {"data": {"output": [_utxo("aa", 0, 100)]}},
+            {
+                "data": {
+                    "output": [{**_utxo("bb", 2, 100), "locking_bytecode": _LOCKING_2}]
+                }
+            },
+            {"data": {"output": []}},
+        ]
+        session = PagedSession(pages)
+        monkeypatch.setattr(_capi, "session", session)
+
+        addresses = self.api.get_cashtoken_addresses(
+            "8473d94f604de351cdee3030f6c354d36b257861ad8e95bbc0a06fbab2a2f9cf"
+        )
+
+        assert addresses == {BITCOIN_CASHADDRESS, BITCOIN_CASHADDRESS_COMPRESSED}
+        assert [request["variables"]["after_hash"] for request in session.requests] == [
+            "\\x",
+            "\\xaa",
+            "\\xbb",
+        ]
